@@ -11,6 +11,9 @@ on:
       - 'crates/aura-core/**'
       - 'crates/aura-protocol/**'
       - 'crates/opus16-sys/**'
+      - 'third_party/msquic/**'
+      - 'scripts/build-msquic.sh'
+      - 'scripts/quic-smoke/**'
       - '.github/workflows/desktop.yml'
 
 concurrency:
@@ -163,3 +166,134 @@ jobs:
             --self-contained true -o dist/aura-desktop-win-x64
           test -f dist/aura-desktop-win-x64/Aura.Desktop.exe
           test -f dist/aura-desktop-win-x64/aura_core.dll
+
+  linux-msquic:
+    # .NET doesn't ship msquic on Linux, so the client bundles its own
+    # libmsquic.so.2: pinned msquic with Aura's post-quantum group patch,
+    # OpenSSL linked in statically (third_party/msquic/README.md). Rebuilt
+    # only when a pin, the patch or the build script changes.
+    name: linux msquic (${{ matrix.arch }})
+    runs-on: ${{ matrix.runner }}
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # Ubuntu 24.04: the Linux client needs glibc 2.39 (Ubuntu 24.04,
+          # Debian 13, current Fedora) or newer.
+          - { runner: ubuntu-24.04, arch: x64 }
+          - { runner: ubuntu-24.04-arm, arch: arm64 }
+    env:
+      ARCH: ${{ matrix.arch }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: cache libmsquic
+        id: msquic-cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: msquic-out
+          key: libmsquic-${{ matrix.arch }}-${{ hashFiles('third_party/msquic/**', 'scripts/build-msquic.sh') }}
+      - name: build libmsquic
+        if: steps.msquic-cache.outputs.cache-hit != 'true'
+        run: scripts/build-msquic.sh msquic-out
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6.0.0
+        with:
+          dotnet-version: '10.0.x'
+      - name: smoke test
+        # Self-contained with the library beside it, as the client ships:
+        # .NET must load it and complete a loopback TLS 1.3 handshake.
+        run: |
+          dotnet publish scripts/quic-smoke -c Release -r "linux-$ARCH" --self-contained \
+            -o "$RUNNER_TEMP/quic-smoke"
+          cp msquic-out/libmsquic.so.2 "$RUNNER_TEMP/quic-smoke/"
+          "$RUNNER_TEMP/quic-smoke/QuicSmoke"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: libmsquic-linux-${{ matrix.arch }}
+          path: msquic-out/
+          if-no-files-found: error
+
+  linux-publish:
+    # The self-contained Linux client with the bundled libmsquic.so.2, per
+    # architecture, uploaded so a build can be downloaded and run.
+    name: linux publish (${{ matrix.arch }})
+    needs: linux-msquic
+    runs-on: ${{ matrix.runner }}
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { runner: ubuntu-24.04, arch: x64 }
+          - { runner: ubuntu-24.04-arm, arch: arm64 }
+    env:
+      ARCH: ${{ matrix.arch }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
+        with:
+          key: linux-${{ matrix.arch }}
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6.0.0
+        with:
+          dotnet-version: '10.0.x'
+      - name: cache opus DNN model data
+        id: opus-dnn-cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            crates/opus16-sys/vendor/opus/dnn/*_data.h
+            crates/opus16-sys/vendor/opus/dnn/*_data.c
+          key: opus-dnn-${{ env.OPUS_MODEL_CHECKSUM }}
+      - name: download opus DNN model data
+        if: steps.opus-dnn-cache.outputs.cache-hit != 'true'
+        working-directory: crates/opus16-sys/vendor/opus
+        run: sh dnn/download_model.sh "$OPUS_MODEL_CHECKSUM"
+      - name: install build deps
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y protobuf-compiler libasound2-dev pkg-config
+      - name: build Rust core
+        run: cargo build --release -p aura-core
+      - name: install uniffi-bindgen-cs
+        run: |
+          if ! uniffi-bindgen-cs --version 2>/dev/null | grep -qF "${UNIFFI_BINDGEN_CS_TAG#v}"; then
+            cargo install --force \
+              --git https://github.com/NordSecurity/uniffi-bindgen-cs \
+              --tag "$UNIFFI_BINDGEN_CS_TAG" \
+              uniffi-bindgen-cs
+          fi
+      - name: generate C# bindings
+        run: |
+          mkdir -p clients/desktop/Generated
+          uniffi-bindgen-cs \
+            --library target/release/libaura_core.so \
+            --out-dir clients/desktop/Generated
+          cp target/release/libaura_core.so clients/desktop/Generated/
+      - name: fetch libmsquic
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: libmsquic-linux-${{ matrix.arch }}
+          path: clients/desktop/Generated
+      - name: dotnet publish
+        run: |
+          out="$RUNNER_TEMP/aura-desktop-linux-$ARCH"
+          dotnet publish clients/desktop/Aura.Desktop.csproj -c Release -r "linux-$ARCH" \
+            --self-contained true -o "$out"
+          test -x "$out/Aura.Desktop"
+          test -f "$out/libaura_core.so"
+          test -f "$out/libmsquic.so.2"
+          test -f "$out/licenses/LICENSE.msquic"
+          test -f "$out/licenses/LICENSE.openssl"
+          tar -C "$RUNNER_TEMP" -czf "aura-desktop-linux-$ARCH.tar.gz" "aura-desktop-linux-$ARCH"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: aura-desktop-linux-${{ matrix.arch }}
+          path: aura-desktop-linux-${{ matrix.arch }}.tar.gz
+          if-no-files-found: error

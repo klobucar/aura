@@ -58,6 +58,17 @@
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
       <Link>libaura_core.so</Link>
     </None>
+    <!-- Linux: msquic with OpenSSL inside, from scripts/build-msquic.sh. .NET
+         doesn't ship msquic on Linux; next to the executable, it is found
+         before any system copy. See third_party/msquic/README.md. -->
+    <None Include="Generated/libmsquic.so.2" Condition="Exists('Generated/libmsquic.so.2')">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <Link>libmsquic.so.2</Link>
+    </None>
+    <None Include="Generated/LICENSE.msquic;Generated/LICENSE.openssl" Condition="Exists('Generated/libmsquic.so.2')">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <Link>licenses/%(Filename)%(Extension)</Link>
+    </None>
     <None Include="Generated/aura_core.dll" Condition="Exists('Generated/aura_core.dll')">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
       <Link>aura_core.dll</Link>

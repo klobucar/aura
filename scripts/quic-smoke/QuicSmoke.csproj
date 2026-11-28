@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- CI check for the bundled libmsquic.so.2 (scripts/build-msquic.sh).
+       Publish self-contained with the library beside the executable, as
+       the desktop client ships it, then run. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <!-- Linux-only check; System.Net.Quic is platform-annotated. -->
+    <NoWarn>CA1416</NoWarn>
+  </PropertyGroup>
+</Project>

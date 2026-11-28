@@ -36,15 +36,16 @@ public static class QuicSupport
 
         if (RuntimeInformation.IsOSPlatform(OSPlatform.Linux))
         {
-            // .NET ships msquic on Windows but not on Linux, where it is a
-            // separate package built against OpenSSL.
+            // .NET ships msquic on Windows but not on Linux. Builds from CI
+            // carry their own libmsquic.so.2 beside the executable, so this
+            // is a development build without it.
             return new QuicAvailability(
                 false,
-                "QUIC unavailable — libmsquic is not installed",
-                "Aura needs libmsquic 2.2 or newer. Install it with your package "
-                + "manager (apt-get / dnf / zypper / apk install libmsquic). On most "
-                + "distributions this comes from Microsoft's package repository; see "
-                + "https://learn.microsoft.com/linux/packages");
+                "QUIC unavailable — libmsquic not found",
+                "Aura's Linux builds include libmsquic.so.2 next to the executable; "
+                + "this one doesn't. Build it with scripts/build-msquic.sh, or install "
+                + "libmsquic 2.2 or newer from Microsoft's package repository "
+                + "(https://learn.microsoft.com/linux/packages).");
         }
 
         if (RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
