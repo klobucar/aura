@@ -47,7 +47,9 @@ connection is hybrid depends on the client's TLS stack:
 |---|---|
 | macOS app on macOS 26+ | Yes. Apple's TLS stack offers `X25519MLKEM768` by default from macOS 26. |
 | macOS app on macOS 15 | No, classical X25519. There is no API to add the group. |
-| Desktop app (.NET / MsQuic) | Depends on the TLS library MsQuic uses on that platform. OpenSSL 3.5+ (Linux) offers it by default; Schannel support depends on the Windows version. |
+| Desktop app on Linux | Yes. It bundles msquic with OpenSSL linked in, patched to offer `X25519MLKEM768` (`third_party/msquic/`). Upstream msquic 2.6 limits OpenSSL to `secp256r1:x25519`. |
+| Desktop app on Windows | Depends on the Schannel version; msquic leaves the groups to Schannel. |
+| Desktop app on macOS (development only) | No, with Homebrew's unpatched msquic. |
 | `aura-ping` | Yes, it uses the server's provider. |
 
 **Tests:** `tls::tests` runs in-memory handshakes against the production
