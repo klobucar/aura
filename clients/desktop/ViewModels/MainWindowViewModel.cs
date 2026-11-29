@@ -297,6 +297,8 @@ public partial class MainWindowViewModel : ObservableObject, IAsyncDisposable
         OnPropertyChanged(nameof(HasChannelMotd));
         ShowMessagesFor(value?.Id);
         ClearMentionsBelow();
+        // Whatever was queued belongs to the channel being left.
+        _tts.Stop();
         RefreshInvite();
         RefreshEpoch();
         // The rail rebuilds from the same segment store — switching channels
@@ -640,6 +642,7 @@ public partial class MainWindowViewModel : ObservableObject, IAsyncDisposable
         DisposeGlobalPushToTalk();
         await DisconnectInternalAsync();
         _identity?.Dispose();
+        _tts.Dispose();
         GC.SuppressFinalize(this);
     }
 }

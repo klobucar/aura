@@ -422,6 +422,7 @@ public partial class MainWindowViewModel
         NotifyShowText = s.NotifyShowText;
         NotifyBadge = s.NotifyBadge;
         NotifyJoinLeave = s.NotifyJoinLeave;
+        LoadTtsSettings(s);
         _suppressSettingsSave = false;
         LoadSavedServers();
         NotifyLayoutDerived();
@@ -458,6 +459,7 @@ public partial class MainWindowViewModel
         s.NotifyShowText = NotifyShowText;
         s.NotifyBadge = NotifyBadge;
         s.NotifyJoinLeave = NotifyJoinLeave;
+        SaveTtsSettings(s);
         s.Save();
     }
 

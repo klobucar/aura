@@ -10,16 +10,50 @@ class TtsManager: ObservableObject {
     private let synthesizer = AVSpeechSynthesizer()
     private var formatter: TtsFormatter?
     
-    @Published var settings = TtsSettings(
-        enabled: false,
-        volume: 0.8,
-        rate: 0.5,
-        speakChat: true,
-        speakJoinLeave: true
-    )
-    
+    /// Saved under the same keys the desktop client uses, so a switch made on
+    /// one platform reads the same on the other.
+    @Published var settings: TtsSettings {
+        didSet { save() }
+    }
+
+    private enum Key {
+        static let enabled = "AuraTtsEnabled"
+        static let volume = "AuraTtsVolume"
+        static let rate = "AuraTtsRate"
+        static let speakChat = "AuraTtsSpeakChat"
+        static let speakJoinLeave = "AuraTtsSpeakJoinLeave"
+    }
+
     private init() {
+        self.settings = Self.load(from: .standard)
         self.formatter = TtsFormatter()
+    }
+
+    /// Reads saved settings. A key that was never written keeps its default,
+    /// which `bool(forKey:)` and `float(forKey:)` alone would turn into false or 0.
+    static func load(from defaults: UserDefaults) -> TtsSettings {
+        func bool(_ key: String, _ fallback: Bool) -> Bool {
+            defaults.object(forKey: key) == nil ? fallback : defaults.bool(forKey: key)
+        }
+        func unit(_ key: String, _ fallback: Float) -> Float {
+            defaults.object(forKey: key) == nil ? fallback : min(max(defaults.float(forKey: key), 0), 1)
+        }
+        return TtsSettings(
+            enabled: bool(Key.enabled, false),
+            volume: unit(Key.volume, 0.8),
+            rate: unit(Key.rate, 0.5),
+            speakChat: bool(Key.speakChat, true),
+            speakJoinLeave: bool(Key.speakJoinLeave, true)
+        )
+    }
+
+    private func save() {
+        let defaults = UserDefaults.standard
+        defaults.set(settings.enabled, forKey: Key.enabled)
+        defaults.set(settings.volume, forKey: Key.volume)
+        defaults.set(settings.rate, forKey: Key.rate)
+        defaults.set(settings.speakChat, forKey: Key.speakChat)
+        defaults.set(settings.speakJoinLeave, forKey: Key.speakJoinLeave)
     }
     
     func setFormatter(_ formatter: TtsFormatter) {
