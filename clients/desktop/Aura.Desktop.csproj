@@ -44,6 +44,20 @@
   </PropertyGroup>
 
   <!--
+    Windows extracts everything, the .NET assemblies included, not just the
+    native libraries. With only the native libraries extracted, QUIC was
+    unsupported on Windows even though msquic.dll was loaded and found by
+    name; the same trimmed app as a folder had QUIC, and so does the bundle
+    with everything extracted (CI's launch test checks it). The exact cause
+    inside System.Net.Quic isn't pinned down. The first launch writes about
+    50 MB under the temp directory instead of about 30. Linux single-file
+    builds get QUIC without this.
+  -->
+  <PropertyGroup Condition="'$(SelfContained)' == 'true' And $(RuntimeIdentifier.StartsWith('win-'))">
+    <IncludeAllContentForSelfExtract>true</IncludeAllContentForSelfExtract>
+  </PropertyGroup>
+
+  <!--
     SkiaSharp and HarfBuzzSharp ship debug symbols for their native Windows
     libraries (libSkiaSharp.pdb alone is 82 MB), and publish copies them in.
     Users never need them. Keep only this app's own .pdb, which gives stack
@@ -54,6 +68,28 @@
       <ResolvedFileToPublish Remove="@(ResolvedFileToPublish)"
                              Condition="'%(Extension)' == '.pdb' And '%(Filename)' != '$(AssemblyName)'" />
     </ItemGroup>
+  </Target>
+
+  <!--
+    .NET's Windows runtime pack marks msquic.dll DropFromSingleFile, so a
+    single-file publish leaves it out entirely, and the app then has no QUIC
+    at all (QuicConnection.IsSupported is false and Aura can't connect). Put
+    it back as a bundled native library: it is extracted with the others on
+    first launch, into the directory .NET searches for native libraries.
+  -->
+  <Target Name="AuraBundleMsQuic" AfterTargets="ComputeResolvedFilesToPublishList"
+          Condition="'$(PublishSingleFile)' == 'true' And $(RuntimeIdentifier.StartsWith('win-'))">
+    <ItemGroup>
+      <_AuraMsQuic Include="@(RuntimePackAsset)" Condition="'%(Filename)%(Extension)' == 'msquic.dll'" />
+      <ResolvedFileToPublish Include="@(_AuraMsQuic)"
+                             RelativePath="msquic.dll"
+                             AssetType="native"
+                             CopyToPublishDirectory="PreserveNewest"
+                             DropFromSingleFile="false"
+                             ExcludeFromSingleFile="false" />
+    </ItemGroup>
+    <Error Condition="'@(_AuraMsQuic)' == ''"
+           Text="msquic.dll is not in the .NET runtime pack, so this build would have no QUIC." />
   </Target>
   
   <ItemGroup>
