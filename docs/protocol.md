@@ -1,4 +1,8 @@
-# Introduction
+# Discord DAVE Reference
+
+This is Discord's upstream DAVE specification with Aura notes at the end. For Aura's wire format, see the [control stream protocol](protocol/control_stream.md) and [encrypted file transfer](protocol/file_transfer.md). For the differences from Discord, see [Aura's DAVE deviations](05_dave_protocol_deviations.md).
+
+## Introduction
 
 This document details protocol version 1.1 of Discord’s audio/video end-to-end encryption (DAVE) protocol.
 
@@ -193,7 +197,7 @@ Media receivers temporarily retain the sender key ratchets for previous epochs, 
 
 Group members of an established MLS group are considered pending members when they are connected to the voice gateway but have not yet been welcomed to the group.
 
-During [Initial Group Creation](#initial_group_creation) for an unestablished MLS group, all members are pending.
+During [Initial Group Creation](#initial-group-creation) for an unestablished MLS group, all members are pending.
 
 ## Key Packages
 
@@ -356,7 +360,15 @@ The encryptor is codec-aware but the decryptor is codec-unaware. This removes th
 
 ## Frame Flow
 
-![Flow of frame between sending and receiving clients, through WebRTC, DAVE frame transformers, and SFU](images/frame-flow.svg)
+```mermaid
+flowchart LR
+    Encoder[Sending codec] --> Encryptor[DAVE frame encryptor]
+    Encryptor --> Packetizer[WebRTC packetizer]
+    Packetizer --> Relay[SFU]
+    Relay --> Depacketizer[WebRTC depacketizer]
+    Depacketizer --> Decryptor[DAVE frame decryptor]
+    Decryptor --> Decoder[Receiving codec]
+```
 
 The DAVE frame encryptor must ensure the frame can pass through the codec specific packetizer and codec specific depacketizer, and then be successfully decrypted by the DAVE frame decryptor before finally being decoded by the receiver’s decoder.
 

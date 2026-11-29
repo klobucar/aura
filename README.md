@@ -14,7 +14,7 @@ The native app runs on macOS. The .NET desktop client runs on Windows and Linux.
 
 ## Project links
 
-[Protocol](docs/protocol.md) · [Contributing](CONTRIBUTING.md) · [Report a security issue](SECURITY.md) · [Code of conduct](CODE_OF_CONDUCT.md) · [Apache 2.0 license](LICENSE)
+[Aura protocol](docs/protocol/control_stream.md) · [Build a custom client](docs/development/custom_client_guide.md) · [Contributing](CONTRIBUTING.md) · [Report a security issue](SECURITY.md) · [Code of conduct](CODE_OF_CONDUCT.md) · [Apache 2.0 license](LICENSE)
 
 <details>
 <summary>Acknowledgments</summary>

@@ -13,7 +13,7 @@
 - ✅ Channel hierarchy
 - ✅ Admin verification system
 - ✅ UUID-based user identification
-- ✅ Moderation over the wire: list, verify, ban, kick, grant admin, delete account (`0x44`, `0x48`-`0x4C`)
+- ✅ Moderation over the wire: list, verify, ban, kick, grant admin, server mute, and account deletion
 - ✅ Account deletion (self-service)
 - ✅ Handshake and ping rate limiting; display-name hardening (look-alikes, reserved names)
 - ✅ Prometheus `/metrics` endpoint; opt-in OpenTelemetry tracing
@@ -35,7 +35,7 @@
 - ✅ macOS SwiftUI client (voice, text, channels, settings, profiles, TOFU pinning, Secure Enclave, Swift 6)
 - ✅ Avalonia (.NET 11) desktop client with shared UniFFI core (voice + text parity for Windows/Linux/macOS)
 - ✅ Both clients: `aura://` invite links, mentions and notifications, identity backup/restore, account deletion, key-change trust sheet with safety words, layout modes and themes
-- ❌ Neither client has a moderation UI yet (see Phase 4.2)
+- ✅ Both clients have moderation consoles and encrypted file sharing.
 
 ---
 
@@ -57,7 +57,7 @@
 - [ ] Bandwidth tracking per session — counted per session and logged at disconnect, plus a global `aura_audio_bytes_total` metric; no per-session query or limit
 
 ### 1.3 Client UI - Voice
-- [x] Push-to-talk keybind (recordable in Settings → Audio) — macOS global; desktop global on Windows only (low-level hook, never run on Windows), window-focused elsewhere
+- [x] Push-to-talk keybind (recordable in Settings → Audio) — global bindings on native macOS and on desktop Windows, macOS, and Linux where the desktop session supports them
 - [x] Voice activity indicator
 - [x] Audio settings (input/output device selection)
 - [x] Per-user local volume sliders + local mute (persisted across reconnects)
@@ -135,9 +135,10 @@ clear.
 - [x] Mute/deafen (server-broadcast status + local-only per-user mute)
 - [x] User comments/avatars (Protocol & DB storage ready)
 - [x] Account deletion (self-service; admins can delete others)
-- [x] Admin moderation protocol: list, verify, ban (ends live connections), kick, grant admin — server only
-- [ ] Moderation console UI — macOS and desktop (in progress)
-- [ ] Profile hardening (in progress): server must not rebroadcast the client-supplied `display_name` in `ProfileUpdated`; enforce avatar (128 KB) and bio (512 KB) limits and an image-type check; clients verify profile signatures (`verify_profile` has no caller)
+- [x] Admin moderation protocol: list, verify, ban, kick, grant admin, and server mute
+- [x] Moderation console UI for macOS and desktop
+- [x] Profile hardening on the server: server-authoritative display names, PNG/JPEG validation, 128 KiB avatars, and 16 KiB bios
+- [ ] Verify profile signatures in the clients
 - [x] Invite links (`aura://`, certificate fingerprint pinned in every build)
 - [ ] Friend system
 - [ ] User registration tokens
@@ -161,7 +162,7 @@ clear.
 ## Phase 5: Modern Enhancements ✨
 
 ### 5.1 Rich Media
-- [ ] Image/file sharing (encrypted) — needs a blob stream (control frames are capped at 256 KB); client encrypts with the text-group key, server relays opaque chunks and stores nothing. `MediaType` and attachment fields exist in `TextMessage`; nothing sends them
+- [x] [Encrypted image and file sharing](protocol/file_transfer.md) in both clients
 - [ ] Voice message recording
 - [ ] Screen sharing (video codec)
 - [ ] Emoji reactions
@@ -207,8 +208,9 @@ clear.
 ## Technical Debt & Infrastructure 🔧
 
 ### Ongoing
-- [ ] Comprehensive integration tests — server has `state_tests.rs` and `acme_tests.rs`; no end-to-end client-to-server test
-- [ ] Fuzzing for protocol parsing — `docs/FUZZING.md` is a plan; there are no fuzz targets in the repo
+- [x] End-to-end tests against a live server binary with headless clients
+- [ ] Expand end-to-end coverage for the native and desktop apps
+- [x] [Fuzzing](FUZZING.md) for protocol, server, core, and identity code
 - [ ] Security audit (external)
 - [ ] Performance benchmarks
 - [x] CI (GitHub Actions): `cargo fmt` and `clippy -D warnings`, `cargo test`, macOS `xcodebuild test`, desktop `dotnet test`, CodeQL, cargo-audit/deny, zizmor, commitlint
@@ -216,14 +218,15 @@ clear.
 - [ ] Release pipeline: tags, signed server binaries and client builds (no release workflow)
 - [x] Docker image for server
 - [ ] Kubernetes deployment manifests
-- [ ] Close open items in `docs/08_security_review.md`: A3 Debug builds accept any certificate; A6 profile signatures unchecked; A7 old plaintext exports. Update A1/A2, which it still lists as in review though #64 merged
+- [ ] Address the remaining [security findings](08_security_review.md#open-findings), including client profile verification
 - [ ] Run the Windows-only paths on Windows: global push-to-talk hook, `aura://` registration
 
 ### Documentation
-- [ ] API documentation (rustdoc)
+- [x] [Aura Core API reference](development/aura_core_api.md) and [custom client guide](development/custom_client_guide.md)
+- [ ] Expand rustdoc coverage
 - [ ] User manual
 - [ ] Admin guide
-- [ ] Protocol specification — `docs/protocol.md` and `docs/protocol/control_stream.md` exist; the latter still describes some pre-protobuf layouts
+- [x] [Control stream](protocol/control_stream.md), [audio packet](development/codec_and_protocol.md), and [file transfer](protocol/file_transfer.md) references
 - [ ] Security whitepaper
 
 ---

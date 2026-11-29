@@ -1,41 +1,38 @@
-# Protocol Flow
+# Protocol flow
 
-This diagram illustrates the connection establishment, TOFU authentication, and real-time audio relay flow.
+The client verifies the server certificate before signing the login challenge. After login it joins the channel, establishes the MLS groups, and starts sending encrypted media.
 
 ```mermaid
 sequenceDiagram
-    participant User as User (UI)
-    participant Client as Swift Client
-    participant Server as Rust Server
-    participant DB as SQLite DB
-    participant Other as Other Client
+    participant C as Client
+    participant S as Aura server
+    participant F as Channel founder
 
-    Note over Client, Server: QUIC Connection Setup
-    Client->>Server: Connect (ALPN: aura-dave)
-    Server->>Client: Accept Connection
-    Server->>Client: Open Bidirectional Stream (Control)
+    C->>S: QUIC with TLS 1.3 and ALPN aura-dave
+    Note over C: Verify WebPKI or certificate pin
+    S->>C: Open bidirectional control stream
+    S->>C: ServerHello 0x02 with 32-byte challenge
+    C->>S: AuthRequest 0x03 with hybrid identity signature
+    S->>C: AuthResponse 0x04 with session ID and account UUID
+    S->>C: ServerState 0x13
 
-    Note over Client, Server: Authentication (TOFU)
-    Server->>Client: ServerHello (Challenge)
-    Client->>Client: Sign Challenge with Ed25519
-    Client->>Server: AuthRequest (PublicKey, Signature, Name)
-    Server->>DB: Check/Create User
-    DB-->>Server: User Profile
-    Server->>Client: AuthResponse (Success, Token, UserID)
-
-    Note over Client, Server: Channel Join
-    Client->>Server: MSG_JOIN_CHANNEL (Channel 1)
-    Server->>Server: Add User to Channel Group
-    Server->>Client: Join Ack + MLS Welcome
-    Note over Client, Other: MLS Epoch Handover (Bob adds Alice)
-
-    Note over User, Other: Real-Time Audio
-    User->>Client: Speak (Microphone)
-    Client->>Client: Encode (Opus) -> Encrypt (DAVE: Per-Sender Key)
-    Client->>Server: QUIC Datagram (0x02 + Audio Data)
-    Server->>Server: Lookup Channel Members
-    par Fan-Out
-        Server->>Other: QUIC Datagram (Relayed Packet)
+    C->>S: JoinChannelRequest 0x10 with channel ID
+    loop For voice and text independently
+        C->>S: MlsJoin 0x50 with fresh KeyPackage
+        alt First MLS member
+            S->>C: MlsCreateGroup 0x52
+            Note over C: Create group locally
+        else Group has a founder
+            S->>F: MlsAddMember 0x53 with joiner's KeyPackage
+            F->>S: MlsCommitWelcome 0x51
+            S->>C: MlsWelcome 0x55
+            Note over S,F: Server relays MlsCommit 0x54 to other existing members
+        end
     end
-    Other->>Other: Decrypt -> Decode -> Play
+
+    Note over C,F: Each member derives sender keys from its MLS group
+    C->>S: Encrypted audio via datagram 0x02 or stream frame 0x21
+    S->>F: Relay encrypted audio
 ```
+
+See the [custom client guide](../development/custom_client_guide.md) for the login and MLS handlers and the [control stream reference](../protocol/control_stream.md) for frame layouts.

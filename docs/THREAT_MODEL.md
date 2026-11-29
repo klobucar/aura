@@ -4,7 +4,7 @@ description: What Aura protects, what it doesn't, and the trust assumptions behi
 ---
 # Aura Threat Model
 
-This document summarizes what Aura protects, what it does **not** protect, and the trust assumptions of each component. For implementation details, see [`protocol.md`](protocol.md), [`MLS_SECURITY.md`](MLS_SECURITY.md), [`PQ_MIGRATION.md`](PQ_MIGRATION.md), [`05_dave_protocol_deviations.md`](05_dave_protocol_deviations.md), and [`08_security_review.md`](08_security_review.md).
+This document summarizes what Aura protects, what it does **not** protect, and the trust assumptions of each component. For implementation details, see [the control stream protocol](protocol/control_stream.md), [`MLS_SECURITY.md`](MLS_SECURITY.md), [`PQ_MIGRATION.md`](PQ_MIGRATION.md), [`05_dave_protocol_deviations.md`](05_dave_protocol_deviations.md), and [`08_security_review.md`](08_security_review.md).
 
 ---
 
@@ -38,7 +38,7 @@ This document summarizes what Aura protects, what it does **not** protect, and t
 - **Text packet headers:** An `EncryptedTextPacket` carries `message_id` and `reply_to_id` outside the ciphertext, and the text AEAD binds no associated data. The channel, sender session and epoch are bound, but only through the key derivation. So a relay can re-send a genuine packet under a new `message_id` (a duplicate message, past the server's own de-duplication), or change which message a reply points at; clients that show the packet's copy of those fields rather than the decrypted `TextMessage`'s are affected. The message content, sender and timestamp cannot be altered.
 - **Founder-driven MLS Commits:** Because the server is zero-trust, it relies on the channel founder to process `PendingMlsJoin`s and `MlsRatchetRequest`s. A malicious or unresponsive founder can delay epoch advancement until another member takes over or the founder disconnects.
 - **Display names:** New accounts must use printable ASCII names, and reserved names (`admin`, `system`, …) are refused even with punctuation added, so a name can't impersonate a role or another user with look-alike characters. Safety words, not names, are what prove identity.
-- **Profile signatures:** Profiles are signed with the hybrid identity, but nothing checks those signatures yet. `aura-core` has `verify_profile`; neither the server nor the apps call it.
+- **Profile signatures:** Core provides hybrid profile signing and verification. The server stores the supplied signature bytes, and current clients display profiles without checking them.
 - **File transfers:** files are chunked and encrypted on the sender's device under a per-file key that rides in an end-to-end encrypted text message; the server relays opaque chunks to current channel members and stores nothing. It learns sender, channel, timing and size, not names, types or content. File names and MIME types are sender-controlled and untrusted; clients hold back files from unverified senders. See [`protocol/file_transfer.md`](protocol/file_transfer.md#7-threat-model-notes).
 - **Endpoint Security:** Aura assumes the client OS, audio stack, and local key storage are not compromised.
 - **Ciphersuite pinning:** Clients accept exactly one MLS ciphersuite and refuse KeyPackages and Welcomes for any other, so a malicious server or peer cannot downgrade a group to classical key exchange. The flip side is that every client must run a version with the same suite (see [`PQ_MIGRATION.md`](PQ_MIGRATION.md#compatibility-all-clients-must-upgrade-together)).

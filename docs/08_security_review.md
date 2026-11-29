@@ -4,15 +4,7 @@ description: What has been reviewed in Aura, what is still open, and what was fi
 ---
 # Aura Security Review
 
-**Status as of 23 November 2026.** This is a living document. It is updated
-when a finding is opened or closed, so it reflects the code on `main`, not a
-point-in-time snapshot.
-
-**What this is, and isn't.** These are the results of the maintainer's own
-reviews of the server, core library and both clients, done with AI-assisted
-code review and adversarial testing. **Aura has not had an external
-security audit.** Treat it as pre-alpha and keep sensitive conversations off
-it. To report a vulnerability, see [`SECURITY.md`](../SECURITY.md).
+**Status as of 29 November 2026.** This review covers the server, core library, and both clients. It draws on the maintainer's internal review and testing. **Aura is pre-alpha and has had no external security audit.** Keep sensitive conversations off Aura. See the [security policy](https://github.com/klobucar/aura/blob/main/SECURITY.md) to report a finding.
 
 For what Aura is designed to protect against, and its known structural limits,
 read the [threat model](THREAT_MODEL.md) first. This document tracks where the
@@ -26,20 +18,13 @@ implementation falls short of it.
   channel now removes you from its MLS groups
   ([A1](#a1-high-leaving-a-channel-does-not-remove-you-from-its-mls-group),
   fixed in #64).
-- **Audio integrity has open gaps.**
-  - Until #71 lands, the server relays audio that names another session as its
-    sender, so a channel member can speak as someone else
-    ([A10](#a10-medium-the-server-relays-audio-on-behalf-of-any-session)).
-  - The audio header isn't authenticated, so a malicious server can replay
-    earlier frames ([A14](#a14-medium-the-audio-packet-header-is-not-authenticated)).
+- The server checks that audio frames name the sending session (#71). Current audio frames authenticate the header as associated data (#78). See the [audio wire format](development/codec_and_protocol.md#1-fastaudiopacket-wire-format).
 - **The desktop client sent voice unencrypted from April to November 2026**
   ([F1](#f1-critical-desktop-voice-was-sent-unencrypted)). Fixed in #59 and #62.
   If you used the desktop client in that window, assume the server operator,
   and anyone able to read the server's memory, could have heard your voice.
-- **Never use a Debug build of either client** for real conversations: Debug
-  builds accept any server certificate ([A3](#a3-medium-debug-builds-accept-any-server-certificate)).
-- **Moderation works over the wire** (#65): ban, kick, verify and admin grants.
-  The client consoles are in review (#69).
+- Both clients verify server certificates in Debug and Release builds (#80).
+- Both clients have moderation consoles (#69), backed by the [server moderation protocol](protocol/control_stream.md#moderation-0x480x4d).
 
 ---
 
@@ -47,107 +32,23 @@ implementation falls short of it.
 
 | ID | Severity | Component | Finding | Status |
 |---|---|---|---|---|
-| A3 | Medium | macOS, desktop | [Debug builds accept any server certificate](#a3-medium-debug-builds-accept-any-server-certificate) | Open; release builds unaffected |
-| A6 | Low | core, clients | Profiles are signed but nothing verifies the signatures (`verify_profile` exists in core; no caller) | Open |
+| A6 | Low | core, clients | Core exposes profile signing and verification, but distributed clients do not verify received profile signatures | Open |
 | A7 | Low | macOS | Profile exports made before #61 hold the identity secret as **plaintext JSON**. The app now writes passphrase-encrypted `.aura-identity` backups, but old files on disk are still plaintext | Delete old exports; re-export |
-| A10 | Medium | server | [The server relays audio on behalf of any session](#a10-medium-the-server-relays-audio-on-behalf-of-any-session) | Fix in review (#71) |
-| A11 | Medium | core | [One forged audio frame can silence a speaker](#a11-medium-one-forged-audio-frame-can-silence-a-speaker) | Fix in review (#71) |
-| A12 | Medium | server | [Profile updates can rename you live and carry unbounded data](#a12-medium-profile-updates-can-rename-you-live-and-carry-unbounded-data) | Fix in review (#70) |
-| A13 | Low | core | A speaker goes silent after 65,536 frames (about 22 minutes of continuous speech), because the 16-bit audio sequence number wraps and the jitter buffer treats every later frame as already played | Fix in review (#72) |
-| A14 | Medium | core, server | [The audio packet header is not authenticated](#a14-medium-the-audio-packet-header-is-not-authenticated) | In progress |
-
-### A3. [MEDIUM] Debug builds accept any server certificate
-
-**Where:** `clients/desktop/Services/AuraNetworkClient.cs` (`#if DEBUG … return true`)
-and `clients/macos/Aura/Services/QuicNetworkClient.swift` (`#if DEBUG … completeHandler(true)`).
-
-**What happens.** In Debug builds, server certificates are not checked at all:
-no WebPKI validation, no trust-on-first-use pin. A network attacker can then
-impersonate the server at the transport layer and see control-plane metadata
-(who is online, channel membership, display names). Voice and text stay
-end-to-end encrypted under MLS, but TOFU's protection of first contact is gone.
-
-**Status.** Release builds keep full validation. An invite link's certificate
-fingerprint is enforced in every build configuration (#61, #62). Don't
-distribute Debug builds; the release runbook builds Release only.
-
-### A10. [MEDIUM] The server relays audio on behalf of any session
-
-**Where:** `crates/aura-server/src/connection.rs`, the audio datagram handler
-and the reliable-stream audio path.
-
-**What happens.** Fan-out follows the session id inside an audio packet. The
-server never compared it with the connection the packet arrived on. Any
-logged-in client could send frames naming another session, into that session's
-channel and regardless of that user's mute state. Receivers decrypt with the
-named sender's key, so a non-member's frames fail, but every member of the
-channel's group can derive every sender's key. A member can therefore speak as
-another member.
-
-**Fix (in review, #71).** The server drops audio whose session id is not the
-sending connection's own, on both paths. An end-to-end test covers it.
-
-### A11. [MEDIUM] One forged audio frame can silence a speaker
-
-**Where:** `crates/aura-core/src/audio_pipeline.rs`, `AudioReceiver::on_packet`.
-
-**What happens.**
-- The receiver moved its replay window before decrypting a frame. One forged
-  frame with a sequence number inside the window made every genuine frame after
-  it look like a replay.
-- The window also started at sequence 0, so a listener whose first frame from a
-  sender was past 32,768 (a sender talking for more than about 11 minutes)
-  refused the stream.
-- It kept the numerically largest sequence, which sticks at 65,535 once the
-  counter wraps.
-
-**Fix (in review, #71).** The window moves only after a frame authenticates,
-starts empty, and advances with wrap-aware comparison. Tests cover a forged
-frame and a listener joining a stream in progress.
-
-### A12. [MEDIUM] Profile updates can rename you live and carry unbounded data
-
-**Where:** `crates/aura-server/src/state.rs`, `update_profile_persistent`.
-
-**What happens.** The server stored and rebroadcast the client's `UserProfile`
-as sent, including `display_name`, and clients apply the broadcast name to the
-roster. Anyone could therefore rename themselves live, bypassing the display
-name rules (length, trimming, look-alikes and uniqueness; F8). Avatars and bios
-had no limit beyond the 256 KiB control-frame cap, and clients decode avatars
-with the platform's image parsers.
-
-**Fix (in review, #70).**
-- The server ignores the client's `display_name` and broadcasts the account's
-  own.
-- Avatars must be empty, PNG or JPEG, and at most 128 KiB.
-- Bios are capped at 16 KiB.
-
-### A14. [MEDIUM] The audio packet header is not authenticated
-
-**Where:** `crates/aura-protocol/src/fast_header.rs` and the DAVE audio
-encryption in `crates/aura-core/src/crypto.rs`.
-
-**What happens.**
-- An audio frame's session id, epoch hint and sequence number sit outside the
-  ciphertext and are not associated data.
-- A malicious server can replay any genuine frame from the current epoch under
-  a fresh sequence number, and the receiver plays it again.
-- It can also move the receiver's replay window ahead with a replayed frame.
-
-A server can't forge new audio, or change who a frame appears to come from,
-because each sender's key is distinct.
-
-**Status (in progress).** The fix binds the header into the AEAD as associated
-data. That is a wire-incompatible change, so both clients must update together.
 
 ---
 
 ## Fixed findings
 
-Newest first. "Since" is when the problem entered `main`, where known.
+Commits and PR numbers identify the fixes. Where known, the table also records when the issue first appeared.
 
 | ID | Severity | Component | Finding | Fixed in |
 |---|---|---|---|---|
+| A3 | Medium | macOS, desktop | [Debug builds accept any server certificate](#a3-medium-debug-builds-accept-any-server-certificate) | #80 |
+| A14 | Medium | core, server | [The audio packet header is not authenticated](#a14-medium-the-audio-packet-header-is-not-authenticated) | #78 |
+| A13 | Low | core | A speaker goes silent after 65,536 frames (about 22 minutes of continuous speech), because the 16-bit audio sequence number wraps and the jitter buffer treats every later frame as already played | #72 |
+| A11 | Medium | core | [One forged audio frame can silence a speaker](#a11-medium-one-forged-audio-frame-can-silence-a-speaker) | #71 |
+| A10 | Medium | server | [The server relays audio on behalf of any session](#a10-medium-the-server-relays-audio-on-behalf-of-any-session) | #71 |
+| A12 | Medium | server | [Profile updates can rename you live and carry unbounded data](#a12-medium-profile-updates-can-rename-you-live-and-carry-unbounded-data) | #70 |
 | A1 | High | server, core, clients | [Leaving a channel did not remove you from its MLS group](#a1-high-leaving-a-channel-does-not-remove-you-from-its-mls-group) | #64 |
 | A2 | Medium | server | [Any session could inject a commit into any group](#a2-medium-any-session-can-inject-a-commit-into-any-group) | #64 |
 | A4 | Medium | server | No wire messages reached the existing verify / ban / grant-admin logic, and there was no kick, so abuse couldn't be handled on a live server | #65 |
@@ -165,6 +66,86 @@ Newest first. "Since" is when the problem entered `main`, where known.
 | F9 | Info | server | Voice groups with stable membership never ratcheted, so one media key could last for hours | #58 (15-minute ratchet) |
 | F10 | High | server | Control-frame reader pre-allocated from an attacker-chosen length prefix; idle connections could exhaust memory | `704cfd73` |
 | F11 | Medium | server | No rate limit on handshakes; signature-verification spam could starve live calls of CPU | `0f7c6f03` |
+
+### A3. [MEDIUM] Debug builds accept any server certificate
+
+**Where:** `clients/desktop/Services/AuraNetworkClient.cs` (`#if DEBUG … return true`)
+and `clients/macos/Aura/Services/QuicNetworkClient.swift` (`#if DEBUG … completeHandler(true)`).
+
+**Previous behavior.** Debug builds skipped both certificate checks:
+no WebPKI validation, no trust-on-first-use pin. This allowed a network attacker to
+impersonate the server at the transport layer and see control-plane metadata
+(who is online, channel membership, display names). MLS still encrypted voice and text, and the bypass removed certificate pinning on first contact.
+
+**Fixed in #80.** Both clients use system trust or a trusted certificate pin in Debug and Release builds. An invite's certificate pin is also checked in both builds.
+
+### A10. [MEDIUM] The server relays audio on behalf of any session
+
+**Where:** `crates/aura-server/src/connection.rs`, the audio datagram handler
+and the reliable-stream audio path.
+
+**Previous behavior.** Fan-out follows the session id inside an audio packet. The
+server never compared it with the connection the packet arrived on. Any
+logged-in client could send frames naming another session, into that session's
+channel and regardless of that user's mute state. Receivers decrypt with the
+named sender's key, so a non-member's frames fail, but every member of the
+channel's group can derive every sender's key. A member can therefore speak as
+another member.
+
+**Fixed in #71.** The server drops audio whose session id is not the
+sending connection's own, on both paths. An end-to-end test covers it.
+
+### A11. [MEDIUM] One forged audio frame can silence a speaker
+
+**Where:** `crates/aura-core/src/audio_pipeline.rs`, `AudioReceiver::on_packet`.
+
+**Previous behavior.**
+- The receiver moved its replay window before decrypting a frame. One forged
+  frame with a sequence number inside the window made every genuine frame after
+  it look like a replay.
+- The window also started at sequence 0, so a listener whose first frame from a
+  sender was past 32,768 (a sender talking for more than about 11 minutes)
+  refused the stream.
+- It kept the numerically largest sequence, which sticks at 65,535 once the
+  counter wraps.
+
+**Fixed in #71.** The window moves only after a frame authenticates,
+starts empty, and advances with wrap-aware comparison. Tests cover a forged
+frame and a listener joining a stream in progress.
+
+### A12. [MEDIUM] Profile updates can rename you live and carry unbounded data
+
+**Where:** `crates/aura-server/src/state.rs`, `update_profile_persistent`.
+
+**Previous behavior.** The server stored and rebroadcast the client's `UserProfile`
+as sent, including `display_name`, and clients apply the broadcast name to the
+roster. Anyone could therefore rename themselves live, bypassing the display
+name rules (length, trimming, look-alikes and uniqueness; F8). Avatars and bios
+had no limit beyond the 256 KiB control-frame cap, and clients decode avatars
+with the platform's image parsers.
+
+**Fixed in #70.**
+- The server ignores the client's `display_name` and broadcasts the account's
+  own.
+- Avatars must be empty, PNG or JPEG, and at most 128 KiB.
+- Bios are capped at 16 KiB.
+
+### A14. [MEDIUM] The audio packet header is not authenticated
+
+**Where:** `crates/aura-protocol/src/fast_header.rs` and the DAVE audio
+encryption in `crates/aura-core/src/crypto.rs`.
+
+**Previous behavior.**
+- An audio frame's session id, epoch hint and sequence number sit outside the
+  ciphertext and were omitted from the associated data.
+- A malicious server could replay any genuine frame from the current epoch under
+  a fresh sequence number, and make the receiver play it again.
+- It could also move the receiver's replay window ahead with a replayed frame.
+
+A server can't forge new audio, or change who a frame appears to come from,
+because each sender's key is distinct.
+
+**Fixed in #78.** Version 2 binds the header into the AEAD as associated data. Current clients drop version 1 audio. Upgrade the server and clients together.
 
 ### A1. [HIGH] Leaving a channel does not remove you from its MLS group
 

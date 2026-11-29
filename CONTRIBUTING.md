@@ -6,7 +6,7 @@ Thanks for your interest. Aura is pre-alpha and small enough that "open an issue
 
 - Read the [README](README.md) for what the project is and what currently works.
 - Skim [`docs/ROADMAP.md`](docs/ROADMAP.md) to see what's planned.
-- Skim [`docs/protocol.md`](docs/protocol.md) and [`docs/MLS_SECURITY.md`](docs/MLS_SECURITY.md) before changing anything in `aura-protocol` or the crypto path.
+- Skim [the control stream protocol](docs/protocol/control_stream.md) and [`docs/MLS_SECURITY.md`](docs/MLS_SECURITY.md) before changing anything in `aura-protocol` or the crypto path.
 - For **security** issues, do **not** file a public issue — see [SECURITY.md](SECURITY.md).
 
 ## Bug reports and feature requests
@@ -26,7 +26,7 @@ Small, focused PRs land fastest. A few guidelines:
 - **One logical change per PR.** If you find unrelated cleanup along the way, a follow-up PR is easier to review.
 - **Tests should pass** — `cargo test --workspace` locally before pushing. CI will run the same plus `cargo fmt --check` and `cargo clippy --workspace --all-targets -- -D warnings`.
 - **Format and lint clean.** `cargo fmt --all` and `cargo clippy --workspace --all-targets -- -D warnings` should both be silent.
-- **Wire-format changes** (`crates/aura-protocol/`) need a doc update in `docs/protocol.md` and a note in the PR description about migration impact for clients.
+- **Wire-format changes** (`crates/aura-protocol/`) need an update to the relevant [Aura protocol reference](docs/protocol/control_stream.md) and a note in the PR description about migration impact for clients.
 - **Crypto changes** (DAVE, MLS, auth, identity) need a reviewer who is comfortable in that area and a corresponding update to `docs/05_dave_protocol_deviations.md`, `docs/MLS_SECURITY.md`, or `docs/08_security_review.md` as appropriate.
 - **Macros and `unsafe`** are high-scrutiny — please justify them in the PR description.
 

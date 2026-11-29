@@ -48,8 +48,15 @@ markdown_extensions:
   - toc:
       permalink: true
 
+# Local planning files are excluded from the published site.
+exclude_docs: |
+  /OPEN_SOURCE_READINESS.md
+  /RELEASING_BUILDS.md
+  /development/ios_port_plan.md
+
 nav:
   - Home: index.md
+  - Quickstart: QUICKSTART.md
   - Architecture:
       - Overview: diagrams/02_server_architecture.md
       - Protocol Flow: diagrams/01_protocol_flow.md
@@ -57,7 +64,9 @@ nav:
       - Desktop Client (C#): diagrams/03_desktop_client_architecture.md
       - Audio Pipeline: diagrams/04_audio_pipeline.md
   - Protocol Details:
-      - Base Protocol: protocol.md
+      - Control Stream: protocol/control_stream.md
+      - Encrypted File Transfer: protocol/file_transfer.md
+      - Discord DAVE Reference: protocol.md
       - DAVE Deviations: 05_dave_protocol_deviations.md
       - Threat Model: THREAT_MODEL.md
       - Security Review: 08_security_review.md
@@ -65,11 +74,12 @@ nav:
       - Post-Quantum Migration: PQ_MIGRATION.md
       - Observability: OBSERVABILITY.md
   - Developer Guides:
+      - Custom Client Guide: development/custom_client_guide.md
+      - Aura Core API Reference: development/aura_core_api.md
       - Architecture Patterns: development/architecture_patterns.md
       - Codec & Protocol: development/codec_and_protocol.md
       - Testing Standards: development/testing_standards.md
-      - Speaker Indicators: speaker-indicators.md
+      - Vendoring Opus: development/vendoring-opus.md
   - Operations:
       - Fuzzing: FUZZING.md
-      - C# Client Migration: csharp-client-migration.md
       - Roadmap: ROADMAP.md

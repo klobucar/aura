@@ -1,34 +1,48 @@
 # Control Stream Protocol
 
-This document describes the binary protocol used over the QUIC control stream for signaling, authentication, presence and moderation.
+The server opens one bidirectional QUIC stream for authentication, channel state, MLS, text, moderation, and reliable voice fallback. For the client-side call order, follow the [custom client guide](../development/custom_client_guide.md).
 
-## Overview
+## QUIC transport
 
-The control stream is a bidirectional QUIC stream opened by the server immediately after connection. It's used for:
-- Authentication handshake
-- Channel join/leave
-- User presence updates
-- Channel, profile and account administration, and moderation
-- Keepalive pings and round-trip-time probes
-- Reliable audio fallback (when datagrams fail)
+| Setting or stream | Server behavior |
+|---|---|
+| TLS and ALPN | TLS 1.3 with ALPN `aura-dave` |
+| QUIC timers | 5 s keepalive interval and 30 s idle timeout |
+| Datagrams | 64 KiB send and receive buffers. Type `0x02` carries current voice packets, and `0x00` is echoed for RTT probes. |
+| Server-opened bidirectional stream | One control stream per connection |
+| Client-opened bidirectional streams | Encrypted file uploads, with up to 16 concurrent streams |
+| Server-opened unidirectional streams | Encrypted file deliveries |
 
-The control stream is the only stream the server opens as bidirectional. Other streams on the connection are used for [encrypted file transfers](file_transfer.md): client-opened bidirectional streams for uploads and server-opened unidirectional streams for deliveries.
+See the [file transfer protocol](file_transfer.md) for file framing.
 
 ## Framing
 
-Every message except the bare `0x00` keepalive and the `0x02` ServerHello is framed as:
+Read one type byte. For `0x00`, the frame ends there. For the initial `ServerHello` (`0x02`), read the next 32 bytes as the challenge. For other types, read a four-byte little-endian length followed by exactly that many payload bytes.
 
-```
+```text
 [type: u8] [length: u32 LE] [payload: length bytes]
 ```
 
-Payloads are the protobuf messages in `crates/aura-protocol/src/aura.proto` unless the table says otherwise. Requests that get a reply (`0x40`-`0x44`, `0x48`-`0x4C`) are answered on the request's own message type.
+Payloads use `crates/aura-protocol/src/aura.proto` unless the [message table](#message-types) specifies another encoding. Replies to `0x40`–`0x44` and `0x48`–`0x4D` use the same type as the request.
+
+### Server limits
+
+These limits apply to inbound payloads. The sizes exclude the frame header.
+
+| Payload | Maximum size |
+|---|---|
+| `AuthRequest` (`0x03`) | 16 KiB |
+| Standard control and text frames | 256 KiB |
+| `MlsCommitWelcome` (`0x51`), `MlsRatchetCommit` (`0x57`), and skipped unknown frames | 1 MiB |
+| Reliable audio (`0x20`, `0x21`) | 64 KiB |
+
+The server gives standard control and MLS frame bodies 10 seconds to arrive. On refused login, it waits up to 2 seconds for the QUIC stream acknowledgment before closing.
 
 ## Message Types
 
 | Type | Name | Direction | Payload | Description |
 |------|------|-----------|---------|-------------|
-| `0x00` | Keepalive | C→S | none (1 byte, unframed) | Ping to prevent timeout |
+| `0x00` | Keepalive | C→S | none (1 byte, unframed) | Application keepalive |
 | `0x02` | ServerHello | S→C | 32-byte challenge (unframed) | Challenge for authentication |
 | `0x03` | AuthRequest | C→S | `AuthRequest` | Client authentication |
 | `0x04` | AuthResponse | S→C | `AuthResponse` | Auth result |
@@ -38,15 +52,15 @@ Payloads are the protobuf messages in `crates/aura-protocol/src/aura.proto` unle
 | `0x11` | UserJoined | S→C | `UserJoined` | A user joined a channel |
 | `0x12` | UserLeft | S→C | `UserLeft` | A user left a channel |
 | `0x13` | ChannelState | S→C | `ServerState` | Full snapshot of channels and users |
-| `0x21` | AudioPacket | Both | audio packet bytes | Encapsulated audio (fallback); header authenticated, see [Codec & Protocol](../development/codec_and_protocol.md#1-fastaudiopacket-wire-format) |
-| `0x20` | AudioPacketV1 | Both | audio packet bytes | Older audio format: relayed, but receivers drop it and report that the peer must update |
-| `0x30` | TextPacket | Both | `EncryptedTextPacket` | End-to-end encrypted text message |
+| `0x21` | AudioPacket | Both | audio packet bytes | Reliable voice fallback with an authenticated header. See [Codec & Protocol](../development/codec_and_protocol.md#1-fastaudiopacket-wire-format) |
+| `0x20` | AudioPacketV1 | Both | audio packet bytes | The server relays legacy audio. Current clients drop it and report the version mismatch. |
+| `0x30` | TextPacket | Both | `EncryptedTextPacket` | Encrypted text message, including file announcements |
 | `0x40` | CreateChannel | C→S, reply S→C | `CreateChannelRequest` → `CreateChannelResponse` | Create a channel (`manage_channels`) |
 | `0x41` | UpdateChannel | C→S, reply S→C | `UpdateChannelRequest` → `MetadataUpdateResponse` | Edit a channel (`manage_channels`) |
 | `0x42` | UpdateProfile | C→S, reply S→C | `UpdateProfile` → `MetadataUpdateResponse` | Update your own profile |
 | `0x43` | DeleteChannel | C→S, reply S→C | `DeleteChannelRequest` → `AdminResponse` | Delete a channel (`manage_channels`) |
 | `0x44` | DeleteUser | C→S, reply S→C | `DeleteUserRequest` → `AdminResponse` | Delete your account, or someone else's (`ban_users`) |
-| `0x45` | UserStatus | Both | `UserStatusUpdate` | Mute/deafen state |
+| `0x45` | UserStatus | Both | `UserStatusUpdate` | Mute, deafen, presence, custom status, and server mute |
 | `0x46` | ProfileUpdated | S→C | `UserProfile` | A user's profile changed |
 | `0x47` | ChannelDeleted | S→C | `ChannelDeleted` | You are no longer in a channel; move to the fallback (see [Leaving a Channel Involuntarily](#leaving-a-channel-involuntarily)) |
 | `0x48` | ListUsers | C→S, reply S→C | `ListUsersRequest` → `ListUsersResponse` | List accounts (any admin) |
@@ -54,6 +68,7 @@ Payloads are the protobuf messages in `crates/aura-protocol/src/aura.proto` unle
 | `0x4A` | BanUser | C→S, reply S→C | `BanUserRequest` → `AdminResponse` | Ban or unban a user (`ban_users`) |
 | `0x4B` | GrantAdmin | C→S, reply S→C | `GrantAdminRequest` → `AdminResponse` | Set a user's admin permissions (`grant_admin`) |
 | `0x4C` | KickUser | C→S, reply S→C | `KickUserRequest` → `AdminResponse` | Move a user out of their channel (`ban_users`) |
+| `0x4D` | ServerMute | C→S, reply S→C | `ServerMuteRequest` → `AdminResponse` | Server-mute or unmute an account by its active session ID (`ban_users`) |
 | `0x50` | MlsJoin | C→S | `MlsEnvelope` (key package) | Join a channel's MLS group |
 | `0x51` | MlsCommitWelcome | C→S | `MlsEnvelope` (commit + welcome) | Founder adds a member |
 | `0x52` | MlsCreateGroup | S→C | `MlsEnvelope` | You are the founder; create the group |
@@ -61,7 +76,8 @@ Payloads are the protobuf messages in `crates/aura-protocol/src/aura.proto` unle
 | `0x54` | MlsCommit | S→C | `MlsEnvelope` (commit) | Apply this commit |
 | `0x55` | MlsWelcome | S→C | `MlsEnvelope` (welcome) | Join with this welcome |
 | `0x56` | MlsRatchetRequest | S→C | `MlsEnvelope` | Founder: advance the epoch |
-| `0x57` | MlsRatchetCommit | C→S | `MlsEnvelope` (commit) | Founder's empty commit |
+| `0x57` | MlsRatchetCommit | C→S | `MlsEnvelope` (commit) | Founder's empty or removal commit |
+| `0x58` | MlsSyncMembers | S→C | `MlsSyncMembers` | Founder: remove leaves whose `user_uuid` is not listed |
 
 `0x50`-`0x5F` are reserved for MLS signalling.
 
@@ -104,7 +120,7 @@ A JoinChannel is a move: the server first takes the session out of its current c
 
 The server only accepts an MLS join (`0x50`) for the channel the session is in, and ignores any other. Clients send their MLS joins straight after JoinChannel, so without this a refused join, or one that raced the channel's deletion, would bring the dead channel's MLS groups back.
 
-## Moderation (0x48-0x4C)
+## Moderation (0x48–0x4D)
 
 The server authorises each moderation request with the account the connection logged in as, and reads that account's admin permissions from the database on every request, so a grant or revocation applies at once, even to admins who are already connected. A banned admin's requests are refused. The `session_token` fields in these messages are left over from an earlier design and are ignored.
 
@@ -115,12 +131,13 @@ The server authorises each moderation request with the account the connection lo
 | `0x4A` | `BanUserRequest { target_user_uuid, banned, reason }` | `ban_users` |
 | `0x4B` | `GrantAdminRequest { target_user_uuid, verify_users, ban_users, grant_admin, manage_channels }` | `grant_admin` |
 | `0x4C` | `KickUserRequest { target_user_uuid, reason }` | `ban_users` |
+| `0x4D` | `ServerMuteRequest { target_session_id, muted }` | `ban_users` |
 
 ListUsers is answered with a `ListUsersResponse`; the others with an `AdminResponse`. A refused request has `success = false` and an `error_message` such as `Permission denied`, `You can't do this to your own account`, `Acting on another admin requires the grant_admin permission`, `User not found`, `User is not online` or `User is not in a channel they can be kicked from`. Internal failures read `Internal server error`; the details go to the server log.
 
 ### Rules for acting on another account
 
-Ban, unban, kick, granting or revoking admin, and deleting someone else's account (`0x44`) all follow the same rules:
+Ban, unban, kick, server mute, granting or revoking admin, and deleting someone else's account (`0x44`) all follow the same rules:
 
 1. Nobody acts on their own account.
 2. The target must exist.
@@ -133,8 +150,10 @@ These keep the server from locking itself out. Whoever bans, deletes or demotes 
 - **ListUsers** returns accounts oldest first. A `limit` of 0 means 100; larger limits are capped at 500. `total_count` counts every account, and each `UserInfo` says whether that account is an admin.
 - **VerifyUser** marks the target verified.
 - **BanUser** with `banned = true` bans the target: the server closes every connection the target has open, with QUIC application error code `0x01` and reason `banned`, and refuses their logins with an AuthResponse whose `error_message` is `User is banned`. `banned = false` lifts the ban. The `reason` goes to the server log.
-- **GrantAdmin** replaces the target's permissions with the ones in the request. Granting none revokes admin status. `verify_users` allows VerifyUser; `ban_users` allows BanUser, KickUser and deleting other accounts; `grant_admin` allows GrantAdmin and acting on other admins; `manage_channels` allows CreateChannel, UpdateChannel and DeleteChannel.
+- **GrantAdmin** replaces the target's permissions with the ones in the request. Granting none revokes admin status. `verify_users` allows VerifyUser; `ban_users` allows BanUser, KickUser, ServerMute, and deleting other accounts; `grant_admin` allows GrantAdmin and acting on other admins; `manage_channels` allows CreateChannel, UpdateChannel and DeleteChannel.
 - **KickUser** takes each of the target's sessions that is in a channel other than the lobby out of that channel (everyone gets a UserLeft, as for any leave) and sends it a `ChannelDeleted` notice with reason `KICKED`, the lobby as the fallback and the request's `reason` as `detail`. The target can rejoin; banning is what keeps someone out. The request fails if the target isn't online, or is online only in the lobby or in no channel.
+
+- **ServerMute** resolves `target_session_id` to the target account, applies the mute to all its sessions, and broadcasts `UserStatusUpdate`. The server drops voice from a muted account and retains the mute across reconnects while the server is running.
 
 Channel management (`0x40`, `0x41`, `0x43`) needs `manage_channels`. A non-admin is told `Admin required`, which the macOS client takes as its cue to hide its admin controls; an admin without the permission is told `Channel management permission required`.
 
@@ -147,83 +166,8 @@ The server closes a connection with a QUIC application error code:
 | `0x00` | (empty) | Protocol error, refused login, or normal shutdown |
 | `0x01` | `banned` | The account was banned while connected. Logging in again is refused until it is unbanned. |
 
-## Message Formats
+## Profile updates
 
-> **Note:** several layouts below (`0x03`, `0x04`, `0x10`-`0x13`, `0x21`, `0x30`) describe an earlier binary encoding. The current payloads are the protobuf messages listed in [Message Types](#message-types), and the server no longer handles `0x21`.
-
-### 0x00 - Keepalive
-```
-[0x00]
-```
-Single byte. Sent every 10s by client. Server responds to datagrams, not stream pings.
-
-### 0x02 - ServerHello (Challenge)
-```
-[0x02] [challenge: 32 bytes]
-```
-Server sends 32 random bytes for client to sign.
-
-### 0x03 - AuthRequest
-```
-[0x03]
-[public_key_len: u8] [public_key: bytes]
-[display_name_len: u8] [display_name: UTF-8]
-[signature_len: u8] [signature: bytes]
-[challenge_len: u8] [challenge: bytes]
-[password_len: u8] [password: UTF-8] (optional)
-```
-
-### 0x04 - AuthResponse
-```
-[0x04]
-[success: u8] (0 = fail, 1 = success)
-[user_id: u32 LE]
-[token_len: u8] [token: UTF-8]
-[verified: u8]
-[error_len: u8] [error: UTF-8]
-```
-
-### 0x10 - JoinChannel
-```
-[0x10] 
-[channel_id: u32 LE]
-[key_package_len: u16 LE] [key_package: bytes]
-```
-Client sends their initial MLS KeyPackage to join the group.
-
-### 0x11 - UserJoined
-```
-[0x11]
-[channel_id: u32 LE]
-[session_id: u32 LE]
-[display_name_len: u8] [display_name: UTF-8]
-[key_package_len: u16 LE] [key_package: bytes]
-```
-Broadcast to channel members. Includes KeyPackage for group inclusion.
-Sent to **ALL connected users** when a user joins any channel.
-
-### 0x12 - UserLeft
-```
-[0x12]
-[channel_id: u32 LE]
-[session_id: u32 LE]
-```
-Sent to **ALL connected users** when a user leaves any channel or disconnects.
-
-### 0x13 - ChannelState
-```
-[0x13]
-[channel_id: u32 LE]
-[user_count: u8]
-[users: repeated {
-    [session_id: u32 LE]
-    [display_name_len: u8] [display_name: UTF-8]
-    [key_package_len: u16 LE] [key_package: bytes]
-}]
-```
-Sent to new joiners with the full list of users and their MLS KeyPackages.
-
-### 0x42 - UpdateProfile
 ```
 [0x42]
 [length: u32 LE] [UpdateProfile protobuf]
@@ -236,89 +180,19 @@ Replies with a `MetadataUpdateResponse` on `0x42`. `profile.user_id` must be the
 
 On success every session receives `ProfileUpdated` (`0x46`) with the stored profile. `signature` and `signing_key` are stored as sent and are not verified by the server.
 
-### 0x21 - MlsSignal
-```
-[0x21]
-[channel_id: u32 LE]
-[signal_type: u8] (0=Welcome, 1=Commit, 2=Proposal)
-[payload_len: u32 LE]
-[payload: bytes]
-```
-Transports opaque MLS messages. `Welcome` is sent by an existing member to a joiner; `Commit` and `Proposal` are broadcast.
+## Connection flow
 
-### 0x30 - TextPacket
-```
-[0x30]
-[packet_len: u32 LE]
-[sender_session_id: u32 LE]
-[channel_id: u32 LE]
-[epoch: u64 LE]
-[message_id_len: u8] [message_id: UTF-8]
-[content_len: u32 LE] [content: encrypted bytes]
-[nonce: 24 bytes]
-[tag: 16 bytes]
-[reply_to_id_len: u8] [reply_to_id: UTF-8] (optional)
-```
-End-to-end encrypted text message. Payload is XChaCha20-Poly1305.
+1. The server opens the control stream and sends `[0x02][32-byte challenge]`.
+2. The client sends a framed `AuthRequest` (`0x03`). The server replies with a framed `AuthResponse` (`0x04`), including `success` and either the session and account IDs or an error message.
+3. After successful login, the server sends a full `ServerState` snapshot (`0x13`). Avatar data arrives in `ProfileUpdated` frames (`0x46`), and presence, custom status, and server-mute state arrive in `UserStatusUpdate` frames (`0x45`).
+4. The client sends a `JoinChannelRequest` (`0x10`) with the channel ID, followed by a separate `MlsJoin` (`0x50`) for each MLS group. The server coordinates MLS establishment using the MLS messages in the table above. See the [client MLS handlers](../development/custom_client_guide.md#join-a-channel-and-establish-mls).
 
-A text message can announce an end-to-end encrypted file (`TextMessage.attachment`). The file's bytes never use the control stream: they go on a dedicated QUIC stream per transfer. See [file_transfer.md](file_transfer.md).
+## Presence and channel moves
 
-## Connection Flow
+On a successful join, the server broadcasts `UserJoined` (`0x11`) to the other connected sessions and sends an updated full `ServerState` (`0x13`) to the joiner. On a channel move, the server leaves the current channel first and broadcasts `UserLeft` (`0x12`) to the other connected sessions. Disconnecting from a channel also produces `UserLeft`.
 
-```
-Client                              Server
-  |                                    |
-  |  -------- QUIC Connect --------->  |
-  |                                    |
-  |  <------- ServerHello (0x02) ----  |
-  |           [challenge: 32 bytes]    |
-  |                                    |
-  |  -------- AuthRequest (0x03) --->  |
-  |           [pubkey, name, sig...]   |
-  |                                    |
-  |  <------- AuthResponse (0x04) ---  |
-  |           [success, user_id...]    |
-  |                                    |
-  |  -------- JoinChannel (0x10) --->  |
-  |           [channel_id, KeyPackage] |
-  |                                    |
-  |  <------- ChannelState (0x13) ---  |
-  |           [existing users + KPs]   |
-  |                                    |
-  |  <------- MlsSignal (Welcome) ---  |
-  |           (from existing member)   |
-  |                                    |
-  |  <======= E2EE Audio/Text =======> |
-  |                                    |
-  |  -------- Disconnect ----------->  |
-  |                                    |
-  |  <------- UserLeft (0x12) -------  |
-  |           (to remaining users)     |
-```
-
-## Presence System
-
-### Join Flow
-1. Client sends `JoinChannel (0x10)` with channel ID
-2. Server adds client to voice group
-3. Server sends `ChannelState (0x13)` to new joiner with existing users
-4. Server broadcasts `UserJoined (0x11)` to all existing members
-
-### Leave Flow
-1. Client disconnects or times out
-2. Server broadcasts `UserLeft (0x12)` to remaining members
-3. Server removes client from voice group
-
-### Channel Switch
-When a user sends `JoinChannel` for a different channel than their current one:
-1. Server broadcasts `UserLeft (0x12)` to the **old channel** members
-2. Server removes user from old voice group
-3. Server adds user to new voice group  
-4. Server sends `ChannelState (0x13)` to the switching user with new channel's users
-5. Server broadcasts `UserJoined (0x11)` to the **new channel** members
+Use the channel ID in each event to update the correct roster. Presence tracks routing membership. MLS manages who can decrypt group traffic and runs its own [join and removal flow](../MLS_SECURITY.md#mls-group-lifecycle).
 
 ## Keepalive
 
-- Client sends `0x00` every 10 seconds on control stream
-- Server timeout is 30 seconds of inactivity
-- Either audio packets OR keepalive pings count as activity
+Clients send the one-byte `0x00` keepalive on the control stream every 10 seconds. The server consumes it without a reply and closes sessions after 30 seconds without application traffic. For a timed response, use the [RTT probe](#control-stream-ping-0x05-0x06).

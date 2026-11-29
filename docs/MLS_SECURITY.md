@@ -14,12 +14,10 @@ Aura implements **MLS (Messaging Layer Security)** per RFC 9420 for end-to-end e
 
 ### Key Components
 
-1. **MLS Client** (`aura-core/src/mls.rs`)
-   - OpenMLS 0.9 with the RustCrypto provider
-   - Ciphersuite: `MLS_128_MLKEM768X25519_CHACHA20POLY1305_SHA384_MLDSA44` (hybrid post-quantum key exchange, ML-DSA-44 signatures; see [PQ Migration](PQ_MIGRATION.md))
-   - Each member signs with a persistent ML-DSA-44 key derived from their hybrid Ed25519 + ML-DSA-65 identity, and carries a credential in which that identity certifies the key. Credentials are checked against each leaf's key on every Welcome, Add and Commit (`MlsError::InvalidCredential`)
-   - Manages group state, key packages, commits, and welcomes
-   - Accepts only that ciphersuite: other-suite KeyPackages and Welcomes are rejected (`MlsError::CiphersuiteMismatch`)
+1. **MLS client** (`crates/aura-core/src/mls.rs`)
+   - Uses OpenMLS 0.9 with the RustCrypto provider.
+   - Maintains separate groups for voice (`voice-v1-{channel_id}`) and text (`text-v1-{channel_id}`).
+   - Uses `MLS_128_MLKEM768X25519_CHACHA20POLY1305_SHA384_MLDSA44`, with provisional code point `0x0052`. The suite uses X-Wing for hybrid key exchange and ML-DSA-44 for signatures. Other-suite KeyPackages and Welcomes fail with `MlsError::CiphersuiteMismatch`. See [PQ Migration](PQ_MIGRATION.md).
 
 2. **Server Delivery Service** (`aura-server/src/state.rs`)
    - Routes MLS signaling messages (key packages, commits, welcomes)
@@ -33,28 +31,33 @@ Aura implements **MLS (Messaging Layer Security)** per RFC 9420 for end-to-end e
 
 ---
 
+## MLS credentials
+
+Each member has an ML-DSA-44 signing key derived from its 64-byte hybrid Ed25519 and ML-DSA-65 identity secret. `IdentitySecret::mls_signing_key` derives the 32-byte ML-DSA-44 seed from the following inputs.
+
+```text
+seed = SHA-256(1 (u32 BE) || identity_secret (64 B)
+               || "aura-identity-v1 mls-signing-seed MLDSA44"
+               || generation (u32 BE))
+```
+
+The MLS `BasicCredential` carries an Aura `MemberCredential`. Its signature binds the account ID to the MLS leaf's signing key. `MemberCredential::issue` signs the body below with the hybrid identity using `Purpose::MlsCredential`. The scheme ID `0x0904` denotes ML-DSA-44, whose public key is 1,312 bytes.
+
+```text
+credential = 0x01 || user_id_len (u8) || user_id (UTF-8)
+             || identity_public_key (1,984 B) || signature (3,373 B)
+
+signature_body = 0x0904 (u16 BE) || user_id_len (u8) || user_id (UTF-8)
+                 || mls_public_key_len (u16 BE) || mls_public_key
+```
+
+Clients verify the credential against the leaf's signing key when adding a member, processing a Commit, or accepting a Welcome. Invalid credentials fail with `MlsError::InvalidCredential`. The encoding is defined in `crates/aura-identity/src/credential.rs`.
+
 ## MLS Group Lifecycle
 
 ### 1. First-Joiner Protocol
 
-When a user joins a channel:
-
-```
-Client                    Server                    Founder
-  |                          |                          |
-  |--- MLS_JOIN (key pkg) -->|                          |
-  |                          |                          |
-  |                          |-- MLS_CREATE_GROUP ----->| (if first)
-  |                          |                          |
-  |                          |<-- (creates group) ------|
-  |                          |                          |
-  |                          |-- MLS_ADD_MEMBER_REQ --->| (if not first)
-  |                          |                          |
-  |                          |<-- MLS_COMMIT_WELCOME ---|
-  |                          |                          |
-  |<-- MLS_WELCOME ----------|                          |
-  |                          |-- MLS_COMMIT ----------->| (to others)
-```
+The client sends a separate `MlsJoin` (`0x50`) with a fresh KeyPackage for each group. The first joiner receives `MlsCreateGroup` (`0x52`) and creates the group locally. For later joins, the server forwards the KeyPackage to the founder as `MlsAddMember` (`0x53`). The founder sends `MlsCommitWelcome` (`0x51`). The server delivers the Welcome (`0x55`) to the joiner and the Commit (`0x54`) to the other existing members.
 
 **Key properties:**
 - First client to join becomes the **founder**
@@ -106,19 +109,19 @@ to another channel kept receiving every newcomer's key package.
 
 ### 2. Key Derivation
 
-Each client derives **per-sender encryption keys** from the MLS group secret:
+Each client derives **per-sender encryption keys** directly from the MLS group exporter, using `sender_id` (little-endian `u32`) as the export context (`aura-core/src/mls.rs`):
 
 ```rust
-// Export base secret from MLS group
-let base_secret = mls_group.export_secret("aura-dave", 32);
-
-// Derive per-sender key using HKDF
-let sender_key = hkdf_expand(
-    base_secret,
-    format!("sender-{}", sender_session_id).as_bytes(),
-    32
+// Export per-sender 32-byte DAVE key directly from the MLS group
+let sender_key = mls_group.export_secret(
+    crypto,
+    "aura-dave-key",               // DAVE_KEY_LABEL
+    &sender_session_id.to_le_bytes(),
+    32,                            // DAVE_KEY_LEN
 );
 ```
+
+The MLS client snapshots exported keys for the four most recent past epochs (`EPOCH_KEY_RETENTION = 4`). Retained keys let receivers decrypt packets that were in flight when the group advanced.
 
 **Why per-sender keys?**
 - Prevents key reuse across senders

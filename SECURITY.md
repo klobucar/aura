@@ -39,12 +39,12 @@ In scope — please report:
 - Breaks in **forward secrecy** across MLS membership changes.
 - Authentication / TOFU bypasses against the server (`aura-server`).
 - Memory-safety bugs in `aura-core` reachable from untrusted input (network, file).
-- Wire-format parser bugs (`aura-protocol`) — fuzz harnesses live under `crates/aura-protocol/fuzz/`.
+- Wire-format parser bugs (`aura-protocol`) — fuzz harnesses live under `fuzz/fuzz_targets/`.
 - Privilege escalation in admin/verification flows.
 
 Out of scope (or report upstream):
 
-- **Metadata leakage** that the protocol explicitly does not protect — see the threat model in `README.md` and `docs/08_security_review.md`. The server *needs* to see who is connected and to which channel in order to route ciphertext.
+- **Metadata leakage** that the protocol explicitly does not protect — see the [threat model](docs/THREAT_MODEL.md) and [security review](docs/08_security_review.md). The server *needs* to see who is connected and to which channel in order to route ciphertext.
 - **Endpoint compromise.** No protocol can save a conversation if a participant's machine is owned.
 - **Denial of service** by sheer volume (Aura mitigates several DoS vectors but cannot guarantee availability against a determined attacker).
 - **Vulnerabilities in third-party dependencies** (`ring`, `quinn`, `openmls`, `opus`, etc.) — please report upstream. If a dep CVE materially affects Aura, we will issue our own advisory linking to the upstream fix.
