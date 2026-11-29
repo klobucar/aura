@@ -113,6 +113,13 @@ public sealed class DesktopE2ETests
             var updated = state.Channels.FirstOrDefault(c => c.Name == "e2e-room-renamed");
             if (updated != null) updatedTcs.TrySetResult(updated);
         };
+        var goneFromSnapshotTcs = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        string? deletingId = null;
+        admin.OnServerSnapshot += state =>
+        {
+            if (deletingId != null && state.Channels.All(c => c.ChannelId != deletingId))
+                goneFromSnapshotTcs.TrySetResult(true);
+        };
         admin.OnChannelDeleted += removal => deletedTcs.TrySetResult(removal.ChannelId);
 
         await admin.CreateChannelAsync("e2e-room", "initial comment", "🔊");
@@ -124,9 +131,17 @@ public sealed class DesktopE2ETests
         Assert.Equal(ch.ChannelId, renamed.ChannelId);
         Assert.Equal("updated comment", renamed.Comment);
 
+        // The server sends ChannelDeleted only to the channel's occupants, so
+        // the admin joins first; everyone else just gets a new snapshot.
+        await admin.JoinChannelAsync(ch.ChannelId);
+        await PollUntilAsync(() => admin.CurrentTextEpoch(ch.ChannelId) is not null,
+            "admin's text group in the channel");
+
+        deletingId = ch.ChannelId;
         await admin.DeleteChannelAsync(ch.ChannelId);
         var deletedId = await WaitForAsync(deletedTcs, "OnChannelDeleted");
         Assert.Equal(ch.ChannelId, deletedId);
+        Assert.True(await WaitForAsync(goneFromSnapshotTcs, "channel gone from ServerSnapshot"));
     }
 
     [Fact]
@@ -252,9 +267,11 @@ public sealed class DesktopE2ETests
         await using var _b = bob;
         using var __b = bobId;
 
+        // The server keeps the account's display name and ignores the one in
+        // a profile update, so match Bob's update by id and bio.
         admin.OnProfileUpdated += profile =>
         {
-            if (profile.DisplayName == "Bob Renamed")
+            if (profile.UserId == bob.UserUuid && profile.Bio == "E2E test bio")
                 profileUpdatedTcs.TrySetResult(profile);
         };
         bob.OnBanned += () => bobBannedTcs.TrySetResult(true);
@@ -262,6 +279,7 @@ public sealed class DesktopE2ETests
         await bob.UpdateProfileAsync("Bob Renamed", "E2E test bio", null);
         var updatedProfile = await WaitForAsync(profileUpdatedTcs, "OnProfileUpdated for Bob");
         Assert.Equal("E2E test bio", updatedProfile.Bio);
+        Assert.NotEqual("Bob Renamed", updatedProfile.DisplayName);
 
         var verifyResp = await admin.VerifyUserAsync(bob.UserUuid!);
         Assert.True(verifyResp.Success, verifyResp.ErrorMessage);
