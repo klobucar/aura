@@ -53,9 +53,10 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y protobuf-compiler libasound2-dev pkg-config
       - name: run server E2E tests
-        env:
-          AURA_E2E_ARTIFACTS_DIR: target/e2e-artifacts/server
         run: |
+          # Absolute: cargo runs integration tests from crates/aura-server, so a
+          # relative path would land outside the uploaded directory.
+          export AURA_E2E_ARTIFACTS_DIR="$PWD/target/e2e-artifacts/server"
           mkdir -p "$AURA_E2E_ARTIFACTS_DIR"
           cargo test -p aura-server --test binary_e2e_tests -- --nocapture
       - name: upload server E2E artifacts

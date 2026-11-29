@@ -45,6 +45,14 @@ public sealed class DesktopE2ETests
         Assert.True(condition(), $"Timed out waiting for: {description}");
     }
 
+    private static Task WaitForSharedEpochAsync(AuraNetworkClient a, AuraNetworkClient b, string channelId) =>
+        PollUntilAsync(() =>
+        {
+            var ea = a.CurrentTextEpoch(channelId);
+            var eb = b.CurrentTextEpoch(channelId);
+            return ea is >= 1 && ea == eb;
+        }, $"both clients on the same MLS epoch >= 1 in {channelId}");
+
     private static short[] GenerateSineWaveFrame(int sampleCount = 960, double frequencyHz = 440.0, int sampleRate = 48000)
     {
         var pcm = new short[sampleCount];
@@ -159,6 +167,10 @@ public sealed class DesktopE2ETests
 
         await bob.JoinChannelAsync(channel.ChannelId);
 
+        // JoinChannelAsync only sends the request; wait until the commit adding
+        // Bob has landed on both sides so neither encrypts under a stale epoch.
+        await WaitForSharedEpochAsync(alice, bob, channel.ChannelId);
+
         await alice.SendTextMessageAsync(channel.ChannelId, "hello from alice", Guid.NewGuid().ToString("N"));
         var msgToBob = await WaitForAsync(bobReceivedTcs, "Bob receiving Alice's MLS text message");
         Assert.Equal(channel.ChannelId, msgToBob.ChannelId);
@@ -199,29 +211,28 @@ public sealed class DesktopE2ETests
 
         await bob.JoinChannelAsync(channel.ChannelId);
 
-        // Wait until MLS voice group key is installed on Alice's AudioManager.
-        await PollUntilAsync(() => audioAlice!.HasGroupKey, "Alice AudioManager.HasGroupKey");
+        // JoinChannelAsync only sends the request. Wait until both sides hold a
+        // voice key and share the post-join epoch before sending audio.
+        await PollUntilAsync(() => audioAlice!.HasGroupKey && audioBob!.HasGroupKey,
+            "Alice and Bob AudioManager.HasGroupKey");
+        await WaitForSharedEpochAsync(alice, bob, channel.ChannelId);
 
+        // Keep streaming until Bob decodes audio, so a voice-key install that lands
+        // slightly after the text epoch can't swallow a fixed-size burst.
         var pcmFrame = GenerateSineWaveFrame();
-        for (int i = 0; i < 10; i++)
+        short[]? decoded = null;
+        var deadline = DateTime.UtcNow + DefaultTimeout;
+        while (decoded == null && DateTime.UtcNow < deadline)
         {
             await alice.SendAudioFrameAsync(pcmFrame);
             await Task.Delay(20);
-        }
-
-        short[]? decoded = null;
-        await PollUntilAsync(() =>
-        {
             var mixed = audioBob!.PopMixed();
             if (mixed != null && mixed.Length > 0 && mixed.Any(s => s != 0))
-            {
                 decoded = mixed;
-                return true;
-            }
-            return false;
-        }, "Bob decoding non-silent PCM from Alice's encrypted Opus stream");
+        }
 
-        Assert.NotNull(decoded);
+        Assert.True(decoded != null,
+            "Timed out waiting for: Bob decoding non-silent PCM from Alice's encrypted Opus stream");
         Assert.NotEmpty(decoded!);
     }
 

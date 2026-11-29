@@ -92,19 +92,26 @@ public sealed class AuraServerFixture : IAsyncLifetime
         psi.Environment["AURA_ACME_BIND_PORT"] = "0";
         psi.Environment["AURA_BOOTSTRAP_ADMIN_KEY"] = AdminIdentity.PublicKeyHex;
         psi.Environment["AURA_BOOTSTRAP_ADMIN_NAME"] = "E2EAdmin";
-        psi.Environment["RUST_LOG"] = "info";
+        psi.Environment["RUST_LOG"] = Environment.GetEnvironmentVariable("RUST_LOG") is { Length: > 0 } rl ? rl : "info";
         if (!string.IsNullOrEmpty(_serverPassword))
         {
             psi.Environment["AURA_PASSWORD"] = _serverPassword;
         }
 
-        _process = new Process { StartInfo = psi, EnableRaisingEvents = true };
-        _process.OutputDataReceived += (_, e) => HandleOutputLine(e.Data, portTcs);
-        _process.ErrorDataReceived += (_, e) => HandleOutputLine(e.Data, portTcs);
-        _process.Exited += (_, _) =>
+        var process = new Process { StartInfo = psi, EnableRaisingEvents = true };
+        _process = process;
+        process.OutputDataReceived += (_, e) => HandleOutputLine(e.Data, portTcs);
+        process.ErrorDataReceived += (_, e) => HandleOutputLine(e.Data, portTcs);
+        process.Exited += (_, _) =>
         {
+            // Also fires when DisposeAsync kills the server; by then the port is
+            // known and the Process may already be disposed, so touch nothing.
+            if (portTcs.Task.IsCompleted) return;
+            string code;
+            try { code = process.ExitCode.ToString(); }
+            catch (InvalidOperationException) { code = "unknown"; }
             portTcs.TrySetException(new InvalidOperationException(
-                $"aura-server exited early with code {_process.ExitCode}.\n{GetLogs()}"));
+                $"aura-server exited early with code {code}.\n{GetLogs()}"));
         };
 
         if (!_process.Start())
@@ -138,7 +145,9 @@ public sealed class AuraServerFixture : IAsyncLifetime
             throw new FileNotFoundException($"Expected server self-signed cert at {certPath}.\n{GetLogs()}", certPath);
         }
 
-        using var cert = X509Certificate2.CreateFromPemFile(certPath);
+        // aura-cert.pem holds only the certificate (the key is in aura-key.pem),
+        // so load it as a bare cert rather than a cert+key pair.
+        using var cert = X509Certificate2.CreateFromPem(await File.ReadAllTextAsync(certPath));
         CertFingerprint = Convert.ToHexString(SHA256.HashData(cert.RawData)).ToLowerInvariant();
     }
 
@@ -165,9 +174,18 @@ public sealed class AuraServerFixture : IAsyncLifetime
             client.SetAudioManager(audio);
         }
 
-        await client.ConnectAsync("127.0.0.1", Port, timeoutCts.Token);
-        await client.AuthenticateAsync(identity, password, timeoutCts.Token);
-        client.StartListening();
+        try
+        {
+            await client.ConnectAsync("127.0.0.1", Port, timeoutCts.Token);
+            await client.AuthenticateAsync(identity, password, timeoutCts.Token);
+            client.StartListening();
+        }
+        catch
+        {
+            await client.DisposeAsync();
+            audio?.Dispose();
+            throw;
+        }
 
         return (client, identity, audio);
     }
@@ -279,16 +297,15 @@ public sealed class AuraServerFixture : IAsyncLifetime
         var exeName = OperatingSystem.IsWindows() ? "aura-server.exe" : "aura-server";
         if (repoRoot != null)
         {
-            var candidates = new[]
-            {
-                Path.Combine(repoRoot, "target", "release", exeName),
-                Path.Combine(repoRoot, "target", "debug", exeName),
-            };
-            foreach (var candidate in candidates)
-            {
-                if (File.Exists(candidate))
-                    return candidate;
-            }
+            // Whichever build is newest, so a fresh debug build isn't shadowed
+            // by a stale release one.
+            var newest = new[] { "release", "debug" }
+                .Select(profile => new FileInfo(Path.Combine(repoRoot, "target", profile, exeName)))
+                .Where(f => f.Exists)
+                .OrderByDescending(f => f.LastWriteTimeUtc)
+                .FirstOrDefault();
+            if (newest != null)
+                return newest.FullName;
         }
 
         throw new FileNotFoundException(

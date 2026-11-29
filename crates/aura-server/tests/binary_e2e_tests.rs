@@ -13,7 +13,7 @@ use std::time::{Duration, Instant};
 
 use aura_identity::IdentitySecret;
 use aura_protocol::ChannelRemovalReason;
-use common::{eventually, pem, Event, LoginRefused, TestClient, WAIT};
+use common::{pem, Event, LoginRefused, TestClient, WAIT};
 use rustls::pki_types::pem::PemObject;
 use rustls::pki_types::CertificateDer;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -105,8 +105,14 @@ impl BinaryServer {
         }
 
         // Default isolated environment unless overridden by `opts.env`.
-        cmd.env("AURA_BIND_ADDRESS", "127.0.0.1:0")
-            .env("AURA_ACME_BIND_PORT", "0")
+        // With an explicit --bind, leave AURA_BIND_ADDRESS unset so the test
+        // proves the flag (not the env var) overrides the config file.
+        if opts.bind_arg.is_some() {
+            cmd.env_remove("AURA_BIND_ADDRESS");
+        } else {
+            cmd.env("AURA_BIND_ADDRESS", "127.0.0.1:0");
+        }
+        cmd.env("AURA_ACME_BIND_PORT", "0")
             .env("AURA_DATABASE_PATH", &db_path)
             .env("RUST_LOG", "info");
 
@@ -354,8 +360,6 @@ fn rms(pcm: &[i16]) -> f64 {
 }
 
 async fn http_get_metrics(addr: SocketAddr) -> String {
-    let mut stream = eventually("metrics endpoint to listen", || None::<TcpStream>);
-    let _ = &mut stream;
     // Retry TCP connect briefly in case metrics task is still binding.
     let deadline = tokio::time::Instant::now() + WAIT;
     let mut conn = loop {
