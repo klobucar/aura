@@ -13,6 +13,32 @@
     <GenerateRuntimeConfigurationFiles>true</GenerateRuntimeConfigurationFiles>
   </PropertyGroup>
 
+  <!--
+    Self-contained builds carry the .NET runtime; trimming drops the parts of
+    it the app never calls (145 MB to 77 MB unpacked on osx-arm64). Partial
+    mode trims only assemblies built to be trimmed (the framework and
+    Avalonia) and keeps this app and its other dependencies whole, so code
+    that finds things by reflection still does. Full mode saved only another
+    2 MB. Trimming also turns off reflection-based System.Text.Json, which is
+    why the app's files use source-generated JSON (Services/AuraJsonContext).
+  -->
+  <PropertyGroup Condition="'$(SelfContained)' == 'true'">
+    <PublishTrimmed>true</PublishTrimmed>
+    <TrimMode>partial</TrimMode>
+  </PropertyGroup>
+
+  <!--
+    SkiaSharp and HarfBuzzSharp ship debug symbols for their native Windows
+    libraries (libSkiaSharp.pdb alone is 82 MB), and publish copies them in.
+    Users never need them. Keep only this app's own .pdb, which gives stack
+    traces line numbers.
+  -->
+  <Target Name="AuraDropDependencyPdbs" AfterTargets="ComputeResolvedFilesToPublishList">
+    <ItemGroup>
+      <ResolvedFileToPublish Remove="@(ResolvedFileToPublish)"
+                             Condition="'%(Extension)' == '.pdb' And '%(Filename)' != '$(AssemblyName)'" />
+    </ItemGroup>
+  </Target>
   
   <ItemGroup>
     <RuntimeHostConfigurationOption Include="System.Net.SocketsHttpHandler.Http3Support" Value="true" />
