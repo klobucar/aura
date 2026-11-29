@@ -171,14 +171,6 @@ jobs:
           grep -qa aura_core.dll dist/aura-desktop-win-x64/Aura.Desktop.exe
           grep -qa msquic.dll dist/aura-desktop-win-x64/Aura.Desktop.exe
           [ "$(ls dist/aura-desktop-win-x64)" = "Aura.Desktop.exe" ]
-      - name: launch test (folder build, for comparison)
-        # Diagnostic, not a gate: the same app published as a folder, to tell
-        # a single-file problem from one with QUIC on this runner.
-        continue-on-error: true
-        run: |
-          dotnet publish clients/desktop/Aura.Desktop.csproj -c Release -r win-x64 \
-            --self-contained true -p:PublishSingleFile=false -o "$RUNNER_TEMP/aura-folder"
-          scripts/desktop-launch-test.sh "$RUNNER_TEMP/aura-folder/Aura.Desktop.exe"
       - name: launch test
         # Starts the exe on this Windows runner: it must extract its native
         # libraries and load QUIC.
