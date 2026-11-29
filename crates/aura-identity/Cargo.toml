@@ -1,6 +1,6 @@
 [package]
 name = "aura-identity"
-version = "0.1.0"
+version.workspace = true
 edition = "2021"
 license = "Apache-2.0"
 description = "Aura's hybrid post-quantum identity: Ed25519 + ML-DSA-65 composite signatures"

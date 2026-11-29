@@ -23,7 +23,11 @@ COPY --chown=1000:1000 Cargo.toml Cargo.lock ./
 COPY --chown=1000:1000 crates/ ./crates/
 
 # Build the aura-server
-# We specifically build the server crate
+# We specifically build the server crate. The build context has no .git, so
+# pass the commit for `aura-server --version`:
+#   --build-arg AURA_BUILD_COMMIT=$(git rev-parse --short=7 HEAD)
+ARG AURA_BUILD_COMMIT=""
+ENV AURA_BUILD_COMMIT=${AURA_BUILD_COMMIT}
 RUN cargo build --release -p aura-server
 
 # Runtime stage

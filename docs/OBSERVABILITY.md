@@ -38,7 +38,7 @@ unexpected is counted as `other`).
 | `aura_audio_datagrams_total`, `aura_audio_bytes_total` | counter | — (encrypted audio received for relay) |
 | `aura_text_replays_rejected_total` | counter | — |
 | `aura_sessions_active`, `aura_channels`, `aura_seen_message_ids` | gauge | — |
-| `aura_build_info` | gauge | `version` |
+| `aura_build_info` | gauge | `version`, `commit` (short hash; empty for local builds) |
 
 Example queries: `sum by (outcome) (rate(aura_logins_total[5m]))` for login
 outcomes, and `rate(aura_audio_bytes_total[1m]) * 8` for relayed audio in

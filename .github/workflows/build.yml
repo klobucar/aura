@@ -38,8 +38,29 @@ permissions: {}
 # build those from. It costs a full compile each time.
 
 jobs:
+  version:
+    # A tag must match the version in the tree (scripts/version.sh), or the
+    # packages would call themselves something else. Checked before anything
+    # is built.
+    name: version
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: check
+        run: |
+          if [ "$GITHUB_REF_TYPE" = tag ]; then
+            scripts/version.sh check "$GITHUB_REF_NAME"
+          else
+            scripts/version.sh check
+          fi
+
   server:
     name: server linux-${{ matrix.arch }}
+    needs: version
     runs-on: ${{ matrix.runner }}
     permissions:
       contents: read
@@ -63,7 +84,10 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y protobuf-compiler
       - name: build server
-        run: cargo build --release --locked -p aura-server --bin aura-server
+        # `aura-server --version` reports the short commit it was built from.
+        run: |
+          export AURA_BUILD_COMMIT="${GITHUB_SHA::7}"
+          cargo build --release --locked -p aura-server --bin aura-server
       - name: package
         # Built against the runner's glibc (Ubuntu 24.04), so it needs that
         # or newer. The Dockerfile remains the way to get a self-contained
@@ -88,6 +112,7 @@ jobs:
 
   desktop:
     name: desktop ${{ matrix.rid }}
+    needs: version
     runs-on: ${{ matrix.runner }}
     permissions:
       contents: read
@@ -210,7 +235,10 @@ jobs:
             tar -C dist -czf "dist/$archive" "$name"
           fi
           rm -rf "dist/$name"
-          (cd dist && shasum -a 256 "$archive" > "$archive.sha256")
+          # Git Bash on Windows has sha256sum but no shasum; macOS has shasum.
+          # Both print "<hash>  <file>", which sha256sum -c reads.
+          if command -v sha256sum >/dev/null; then sha=(sha256sum); else sha=(shasum -a 256); fi
+          (cd dist && "${sha[@]}" "$archive" > "$archive.sha256")
           cat "dist/$archive.sha256"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

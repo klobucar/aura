@@ -11,6 +11,13 @@ members = [
 exclude = ["fuzz"]
 resolver = "2"
 
+# The one version for the whole project: every crate inherits it, the desktop
+# client reads it from here (clients/desktop/Directory.Build.props), and
+# scripts/version.sh copies it into the macOS project. Change it with
+# `scripts/version.sh set <version>`, not by hand.
+[workspace.package]
+version = "0.1.0"
+
 [profile.release]
 lto = false
 

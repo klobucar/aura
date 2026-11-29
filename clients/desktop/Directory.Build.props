@@ -10,6 +10,33 @@
     Applies to both Aura.Desktop and Tests/Aura.Desktop.Tests, so the tests
     can call into the app assembly without tripping the same warning.
   -->
+  <!--
+    The app's version is the project's, from [workspace.package] in the root
+    Cargo.toml, so the desktop client, the macOS client and the server always
+    agree. A pre-release such as 0.2.0-rc.1 becomes the informational version;
+    the SDK derives the numeric assembly and file versions from it.
+  -->
+  <PropertyGroup>
+    <AuraCargoToml>$(MSBuildThisFileDirectory)../../Cargo.toml</AuraCargoToml>
+    <AuraVersionPattern>(?s)^.*?\[workspace\.package\][^\[]*?\nversion\s*=\s*"([^"]+)".*$</AuraVersionPattern>
+    <AuraCargoText Condition="Exists('$(AuraCargoToml)')">$([System.IO.File]::ReadAllText('$(AuraCargoToml)'))</AuraCargoText>
+    <Version Condition="'$(AuraCargoText)' != '' And $([System.Text.RegularExpressions.Regex]::IsMatch('$(AuraCargoText)', '$(AuraVersionPattern)'))">$([System.Text.RegularExpressions.Regex]::Replace('$(AuraCargoText)', '$(AuraVersionPattern)', '$1'))</Version>
+    <Product>Aura</Product>
+  </PropertyGroup>
+
+  <!--
+    The SDK appends the commit to the informational version (0.1.0+<sha>).
+    Use the short hash, the build identifier the server and the macOS app
+    show. Only the version string changes; Source Link keeps the full one.
+  -->
+  <Target Name="AuraShortSourceRevision"
+          BeforeTargets="AddSourceRevisionToInformationalVersion"
+          Condition="'$(SourceRevisionId)' != ''">
+    <PropertyGroup>
+      <SourceRevisionId Condition="$(SourceRevisionId.Length) &gt; 7">$(SourceRevisionId.Substring(0, 7))</SourceRevisionId>
+    </PropertyGroup>
+  </Target>
+
   <ItemGroup>
     <AssemblyAttribute Include="System.Runtime.Versioning.SupportedOSPlatformAttribute">
       <_Parameter1>windows</_Parameter1>

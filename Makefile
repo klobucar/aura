@@ -1,7 +1,7 @@
 # Aura Build System
 # Builds the Rust core and generates UniFFI bindings for Swift and C#
 
-.PHONY: all build-core generate-bindings generate-swift generate-csharp clean test-e2e-server test-e2e-desktop test-e2e
+.PHONY: all build-core generate-bindings generate-swift generate-csharp clean test-e2e-server test-e2e-desktop test-e2e version set-version release re-release
 
 # Paths
 RUST_TARGET_DIR := target/release
@@ -82,6 +82,22 @@ test-e2e-desktop:
 test-e2e:
 	./scripts/run-e2e.sh all
 
+# Versions and releases (see scripts/version.sh and scripts/release.sh)
+version:
+	@./scripts/version.sh check
+
+set-version:
+	@test -n "$(V)" || { echo "usage: make set-version V=0.2.0"; exit 2; }
+	./scripts/version.sh set $(V)
+
+release:
+	@test -n "$(V)" || { echo "usage: make release V=0.2.0 [AT=<rev>]"; exit 2; }
+	./scripts/release.sh $(V) $(if $(AT),--at $(AT))
+
+re-release:
+	@test -n "$(V)" || { echo "usage: make re-release V=0.2.0 [AT=<rev>]"; exit 2; }
+	./scripts/release.sh $(V) --move $(if $(AT),--at $(AT))
+
 # Clean build artifacts
 clean:
 	@echo "🧹 Cleaning..."
@@ -117,6 +133,10 @@ help:
 	@echo "  test-e2e-server  Run real-binary aura-server E2E tests"
 	@echo "  test-e2e-desktop Run desktop client E2E tests"
 	@echo "  test-e2e         Run all E2E tests"
+	@echo "  version          Show the version and check every client agrees"
+	@echo "  set-version V=x  Set the version everywhere (Cargo, desktop, macOS)"
+	@echo "  release V=x      Tag origin/main (or AT=<rev>) as vx; CI drafts the release"
+	@echo "  re-release V=x   Move an unpublished vx to origin/main (or AT=<rev>)"
 	@echo "  clean            Clean build artifacts"
 	@echo "  dev              Quick rebuild for development"
 	@echo "  docs-serve       Serve documentation locally"
