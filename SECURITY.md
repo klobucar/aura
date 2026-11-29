@@ -6,8 +6,7 @@ Aura is **pre-alpha**. The wire format, on-disk schemas, and cryptographic proto
 
 **Please do not file public GitHub issues for security problems.**
 
-Email: **jon@gnupg.net**
-Subject prefix: `[aura-security]`
+Report privately on GitHub: **[Report a vulnerability](https://github.com/klobucar/aura/security/advisories/new)** (Security tab → "Report a vulnerability"). The report is visible only to you and the maintainer, and the fix and advisory are coordinated in it. This is the only channel for security reports.
 
 Please include:
 
@@ -16,9 +15,7 @@ Please include:
 - Steps to reproduce, ideally with a minimal proof-of-concept.
 - Your name/handle for credit, or a note that you wish to remain anonymous.
 
-You should expect an acknowledgement within **7 days**. If you don't hear back in that window, please re-send — the report may have been missed.
-
-GitHub's private vulnerability reporting (Security tab → "Report a vulnerability") is also accepted and routes to the same person.
+You should expect an acknowledgement within **7 days**. If you don't hear back in that window, add a comment to the report.
 
 ## Disclosure timeline
 
@@ -52,7 +49,7 @@ Out of scope (or report upstream):
 
 ## Supported versions
 
-Pre-alpha: only `main` is supported. There are no LTS branches and no backported fixes. Tagged releases (`v0.1.0-alpha` and beyond) will note the supported lifetime when they are cut.
+Pre-alpha: only `main` and the latest release are supported. Fixes ship in the next release; there are no LTS branches and no backported fixes.
 
 ## Known issues
 
