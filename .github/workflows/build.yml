@@ -38,8 +38,29 @@ permissions: {}
 # build those from. It costs a full compile each time.
 
 jobs:
+  version:
+    # A tag must match the version in the tree (scripts/version.sh), or the
+    # packages would call themselves something else. Checked before anything
+    # is built.
+    name: version
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: check
+        run: |
+          if [ "$GITHUB_REF_TYPE" = tag ]; then
+            scripts/version.sh check "$GITHUB_REF_NAME"
+          else
+            scripts/version.sh check
+          fi
+
   server:
     name: server linux-${{ matrix.arch }}
+    needs: version
     runs-on: ${{ matrix.runner }}
     permissions:
       contents: read
@@ -88,6 +109,7 @@ jobs:
 
   desktop:
     name: desktop ${{ matrix.rid }}
+    needs: version
     runs-on: ${{ matrix.runner }}
     permissions:
       contents: read
