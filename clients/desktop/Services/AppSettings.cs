@@ -77,7 +77,7 @@ public class AppSettings
 
     /// <summary>Chat-first (default) or voice-focus. macOS key: AuraLayoutMode.</summary>
     [JsonPropertyName("AuraLayoutMode")]
-    [JsonConverter(typeof(JsonStringEnumConverter))]
+    [JsonConverter(typeof(JsonStringEnumConverter<LayoutMode>))]
     public LayoutMode LayoutMode { get; set; } = LayoutMode.ChatFirst;
 
     /// <summary>zenith / frost / bloom. macOS key: AuraThemeSelection.</summary>
@@ -192,7 +192,7 @@ public class AppSettings
             if (File.Exists(path))
             {
                 var json = File.ReadAllText(path);
-                return JsonSerializer.Deserialize<AppSettings>(json) ?? new AppSettings();
+                return JsonSerializer.Deserialize(json, AuraJsonContext.Default.AppSettings) ?? new AppSettings();
             }
         }
         catch
@@ -212,7 +212,7 @@ public class AppSettings
             if (!string.IsNullOrEmpty(dir) && !Directory.Exists(dir))
                 Directory.CreateDirectory(dir);
 
-            var json = JsonSerializer.Serialize(this, new JsonSerializerOptions { WriteIndented = true });
+            var json = JsonSerializer.Serialize(this, AuraJsonContext.Default.AppSettings);
             File.WriteAllText(path, json);
         }
         catch
@@ -244,7 +244,7 @@ public class AppSettings
             if (File.Exists(filePath))
             {
                 var json = File.ReadAllText(filePath);
-                return JsonSerializer.Deserialize<List<ServerBookmark>>(json) ?? new List<ServerBookmark>();
+                return JsonSerializer.Deserialize(json, AuraJsonContext.Default.ListServerBookmark) ?? new List<ServerBookmark>();
             }
         }
         catch
@@ -264,7 +264,7 @@ public class AppSettings
             if (!string.IsNullOrEmpty(dir) && !Directory.Exists(dir))
                 Directory.CreateDirectory(dir);
 
-            var json = JsonSerializer.Serialize(servers, new JsonSerializerOptions { WriteIndented = true });
+            var json = JsonSerializer.Serialize(servers as List<ServerBookmark> ?? new List<ServerBookmark>(servers), AuraJsonContext.Default.ListServerBookmark);
             File.WriteAllText(filePath, json);
         }
         catch

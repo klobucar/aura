@@ -12,9 +12,15 @@
     <AssemblyName>Aura.Desktop</AssemblyName>
     <GenerateRuntimeConfigurationFiles>true</GenerateRuntimeConfigurationFiles>
   </PropertyGroup>
+
   
   <ItemGroup>
     <RuntimeHostConfigurationOption Include="System.Net.SocketsHttpHandler.Http3Support" Value="true" />
+  </ItemGroup>
+
+  <!-- The tests compare the source-generated JSON (internal) with reflection. -->
+  <ItemGroup>
+    <InternalsVisibleTo Include="Aura.Desktop.Tests" />
   </ItemGroup>
 
   <!-- App and window icon -->
