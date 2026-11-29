@@ -28,6 +28,22 @@
   </PropertyGroup>
 
   <!--
+    Windows and Linux publish one executable instead of a folder of ~90
+    files: the runtime, the app and the native libraries (aura_core, Skia,
+    HarfBuzz, ANGLE) go inside it. Native libraries can't run from inside a
+    file, so the first launch extracts them under the temp directory and
+    later launches reuse them. Debug symbols are embedded too. On Windows
+    that leaves Aura.Desktop.exe alone; on Linux libaura_core.so,
+    libmsquic.so.2 and licenses/ stay beside the binary, where the runtime
+    finds msquic. macOS keeps the folder layout until it becomes an .app.
+  -->
+  <PropertyGroup Condition="'$(SelfContained)' == 'true' And ($(RuntimeIdentifier.StartsWith('win-')) Or $(RuntimeIdentifier.StartsWith('linux-')))">
+    <PublishSingleFile>true</PublishSingleFile>
+    <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
+    <DebugType>embedded</DebugType>
+  </PropertyGroup>
+
+  <!--
     SkiaSharp and HarfBuzzSharp ship debug symbols for their native Windows
     libraries (libSkiaSharp.pdb alone is 82 MB), and publish copies them in.
     Users never need them. Keep only this app's own .pdb, which gives stack
