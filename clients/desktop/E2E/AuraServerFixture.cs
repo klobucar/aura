@@ -177,8 +177,11 @@ public sealed class AuraServerFixture : IAsyncLifetime
         try
         {
             await client.ConnectAsync("127.0.0.1", Port, timeoutCts.Token);
+            // AuthenticateAsync starts the receive loop. Calling StartListening
+            // again would cancel that loop's pending read, and cancelling a
+            // QuicStream read aborts the stream, so the server would drop the
+            // connection.
             await client.AuthenticateAsync(identity, password, timeoutCts.Token);
-            client.StartListening();
         }
         catch
         {
