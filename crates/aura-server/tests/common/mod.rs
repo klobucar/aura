@@ -53,6 +53,7 @@ pub const MSG_PONG: u8 = 0x06;
 pub const MSG_JOIN_CHANNEL: u8 = 0x10;
 pub const MSG_CHANNEL_STATE: u8 = 0x13;
 pub const MSG_TEXT_PACKET: u8 = 0x30;
+pub const MSG_CREATE_CHANNEL: u8 = 0x40;
 pub const MSG_CHANNEL_DELETED: u8 = 0x47;
 pub const MSG_LIST_USERS: u8 = 0x48;
 pub const MSG_BAN_USER: u8 = 0x4A;
@@ -170,7 +171,7 @@ impl Drop for TestServer {
 }
 
 /// PEM-encode `der` (no PEM/base64 crate is a direct dependency).
-fn pem(label: &str, der: &[u8]) -> String {
+pub fn pem(label: &str, der: &[u8]) -> String {
     const ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
     let mut b64 = String::new();
     for chunk in der.chunks(3) {
@@ -346,8 +347,33 @@ impl TestClient {
         name: &str,
         identity: IdentitySecret,
     ) -> Result<Self> {
-        let endpoint = client_endpoint(&server.cert)?;
-        let conn = timeout(WAIT, endpoint.connect(server.addr, "localhost")?)
+        Self::try_connect_addr(server.addr, &server.cert, name, identity, None).await
+    }
+
+    /// Connect to a server at `addr` trusting `cert`, with an optional server password.
+    pub async fn connect_addr(
+        addr: SocketAddr,
+        cert: &CertificateDer<'static>,
+        name: &str,
+        identity: IdentitySecret,
+        server_password: Option<&str>,
+    ) -> Self {
+        Self::try_connect_addr(addr, cert, name, identity, server_password)
+            .await
+            .unwrap_or_else(|e| panic!("{name}: connect_addr failed: {e:#}"))
+    }
+
+    /// Connect to a server at `addr` trusting `cert`, with an optional server password.
+    /// A refused login is a [`LoginRefused`] error carrying the server's message.
+    pub async fn try_connect_addr(
+        addr: SocketAddr,
+        cert: &CertificateDer<'static>,
+        name: &str,
+        identity: IdentitySecret,
+        server_password: Option<&str>,
+    ) -> Result<Self> {
+        let endpoint = client_endpoint(cert)?;
+        let conn = timeout(WAIT, endpoint.connect(addr, "localhost")?)
             .await
             .context("QUIC handshake timed out")??;
 
@@ -375,7 +401,7 @@ impl TestClient {
             identity_public_key: public.as_bytes().to_vec(),
             display_name: name.to_string(),
             signature: signature.as_bytes().to_vec(),
-            server_password: None,
+            server_password: server_password.map(str::to_string),
             challenge: challenge.to_vec(),
             ..Default::default()
         };
@@ -784,6 +810,16 @@ impl TestClient {
         };
         let payload = self.request(MSG_LIST_USERS, &req.encode_to_vec()).await;
         ListUsersResponse::decode(&payload[..]).expect("ListUsersResponse")
+    }
+
+    pub async fn create_channel(&mut self, name: &str) -> aura_protocol::CreateChannelResponse {
+        let req = aura_protocol::CreateChannelRequest {
+            name: name.to_string(),
+            comment: String::new(),
+            icon: None,
+        };
+        let payload = self.request(MSG_CREATE_CHANNEL, &req.encode_to_vec()).await;
+        aura_protocol::CreateChannelResponse::decode(&payload[..]).expect("CreateChannelResponse")
     }
 
     pub async fn kick_user(&mut self, user_uuid: &str, reason: &str) -> AdminResponse {
