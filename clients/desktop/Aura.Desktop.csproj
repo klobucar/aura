@@ -82,7 +82,10 @@
     <PackageReference Include="Avalonia.Themes.Fluent" Version="12.1.6" />
     <PackageReference Include="Avalonia.Fonts.Inter" Version="12.1.6" />
     <PackageReference Include="CommunityToolkit.Mvvm" Version="8.4.2" />
-    
+
+    <!-- Text-to-speech on Windows (SAPI). Only called on Windows; see Services/Speech. -->
+    <PackageReference Include="System.Speech" Version="11.0.0" />
+
     <!-- Protobuf serialization -->
     <PackageReference Include="Google.Protobuf" Version="3.36.2" />
     <PackageReference Include="Grpc.Tools" Version="2.85.0">

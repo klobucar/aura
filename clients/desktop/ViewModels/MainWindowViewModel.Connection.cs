@@ -770,6 +770,7 @@ public partial class MainWindowViewModel
         if (channelId == SelectedChannel?.Id)
         {
             NotifyForPresence($"{name} joined {channel.Name}");
+            _tts.AnnounceJoin(name);
         }
     }
 
@@ -787,6 +788,7 @@ public partial class MainWindowViewModel
         if (channelId == SelectedChannel?.Id)
         {
             NotifyForPresence($"{user.Name} left {channel.Name}");
+            _tts.AnnounceLeave(user.Name);
         }
         if (ProfileCard.IsOpen && ProfileCard.SessionId == sessionId) ProfileCard.Close();
     }

@@ -2286,6 +2286,62 @@
                             </Grid>
 
                             <Separator Background="{DynamicResource AuraDividerBrush}" Height="1"/>
+                            <TextBlock Classes="monoLabel" Text="TEXT-TO-SPEECH"/>
+                            <Grid ColumnDefinitions="*,Auto">
+                                <StackPanel Grid.Column="0" Spacing="2" VerticalAlignment="Center">
+                                    <TextBlock Classes="settingLabel" Text="Read messages aloud"/>
+                                    <TextBlock Text="Hear messages spoken aloud"
+                                               FontSize="{StaticResource AuraFont11}"
+                                               Foreground="{DynamicResource AuraTextFaintBrush}"/>
+                                </StackPanel>
+                                <ToggleSwitch Grid.Column="1" Classes="settingSwitch" IsChecked="{Binding TtsEnabled}"
+                                              AutomationProperties.Name="Read messages aloud"/>
+                            </Grid>
+                            <TextBlock Text="{Binding TtsUnavailableText}"
+                                       IsVisible="{Binding ShowTtsUnavailable}"
+                                       FontSize="{StaticResource AuraFont11}"
+                                       Foreground="{DynamicResource AuraTextFaintBrush}"
+                                       TextWrapping="Wrap"/>
+                            <StackPanel Spacing="{StaticResource AuraSpace3}" IsVisible="{Binding TtsEnabled}">
+                                <Grid ColumnDefinitions="*,Auto">
+                                    <TextBlock Grid.Column="0" Classes="settingLabel" Text="Speak chat messages"/>
+                                    <ToggleSwitch Grid.Column="1" Classes="settingSwitch" IsChecked="{Binding TtsSpeakChat}"
+                                                  AutomationProperties.Name="Speak chat messages"/>
+                                </Grid>
+                                <Grid ColumnDefinitions="*,Auto">
+                                    <TextBlock Grid.Column="0" Classes="settingLabel" Text="Speak join and leave events"/>
+                                    <ToggleSwitch Grid.Column="1" Classes="settingSwitch" IsChecked="{Binding TtsSpeakJoinLeave}"
+                                                  AutomationProperties.Name="Speak join and leave events"/>
+                                </Grid>
+                                <Grid ColumnDefinitions="*,Auto">
+                                    <Slider Grid.Column="0" Minimum="0" Maximum="100" Value="{Binding TtsRate}"
+                                            IsSnapToTickEnabled="True" TickFrequency="5"
+                                            AutomationProperties.Name="Speech rate"/>
+                                    <TextBlock Grid.Column="1" Classes="mono"
+                                               Text="{Binding TtsRate, StringFormat='rate {0}%'}"
+                                               FontSize="{StaticResource AuraMono10}"
+                                               Foreground="{DynamicResource AuraTextDimBrush}"
+                                               VerticalAlignment="Center" Margin="10,0,0,0"/>
+                                </Grid>
+                                <Grid ColumnDefinitions="*,Auto">
+                                    <Slider Grid.Column="0" Minimum="0" Maximum="100" Value="{Binding TtsVolume}"
+                                            IsSnapToTickEnabled="True" TickFrequency="5"
+                                            AutomationProperties.Name="Voice volume"/>
+                                    <TextBlock Grid.Column="1" Classes="mono"
+                                               Text="{Binding TtsVolume, StringFormat='volume {0}%'}"
+                                               FontSize="{StaticResource AuraMono10}"
+                                               Foreground="{DynamicResource AuraTextDimBrush}"
+                                               VerticalAlignment="Center" Margin="10,0,0,0"/>
+                                </Grid>
+                                <Button Classes="icon" HorizontalAlignment="Left"
+                                        Content="Test"
+                                        Padding="8,4"
+                                        FontSize="{StaticResource AuraFont11}"
+                                        Command="{Binding TestTtsCommand}"
+                                        AutomationProperties.Name="Test text-to-speech"/>
+                            </StackPanel>
+
+                            <Separator Background="{DynamicResource AuraDividerBrush}" Height="1"/>
                             <TextBlock Classes="monoLabel" Text="IDENTITY"/>
                             <Border Classes="panel" Padding="12,10">
                                 <Grid ColumnDefinitions="Auto,*">

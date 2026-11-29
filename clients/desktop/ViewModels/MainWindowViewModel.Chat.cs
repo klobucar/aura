@@ -269,6 +269,7 @@ public partial class MainWindowViewModel
         if (_history.Add(message))
         {
             NotifyForMessage(message);
+            _tts.AnnounceMessage(message.UserName, message.Content, channelId, SelectedChannel?.Id, isOwn: false);
         }
     }
 
@@ -309,6 +310,7 @@ public partial class MainWindowViewModel
         if (_history.Add(message))
         {
             NotifyForMessage(message);
+            _tts.AnnounceMessage(message.UserName, message.Content, channelId, SelectedChannel?.Id, isOwn: false);
         }
     }
 

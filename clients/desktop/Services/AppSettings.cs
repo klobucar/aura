@@ -128,6 +128,24 @@ public class AppSettings
     [JsonPropertyName("AuraNotifyJoinLeave")]
     public bool NotifyJoinLeave { get; set; }
 
+    /// <summary>Read chat and join/leave events aloud. Off by default, as on macOS.</summary>
+    [JsonPropertyName("AuraTtsEnabled")]
+    public bool TtsEnabled { get; set; }
+
+    /// <summary>0…1. Same key and scale as macOS.</summary>
+    [JsonPropertyName("AuraTtsVolume")]
+    public float TtsVolume { get; set; } = 0.8f;
+
+    /// <summary>0…1, where 0.5 is normal speed (the AVSpeechUtterance scale).</summary>
+    [JsonPropertyName("AuraTtsRate")]
+    public float TtsRate { get; set; } = 0.5f;
+
+    [JsonPropertyName("AuraTtsSpeakChat")]
+    public bool TtsSpeakChat { get; set; } = true;
+
+    [JsonPropertyName("AuraTtsSpeakJoinLeave")]
+    public bool TtsSpeakJoinLeave { get; set; } = true;
+
     /// <summary>When the identity was last saved to an encrypted backup; null = never.</summary>
     [JsonPropertyName("AuraIdentityBackedUpAt")]
     public DateTimeOffset? IdentityBackedUpAt { get; set; }
