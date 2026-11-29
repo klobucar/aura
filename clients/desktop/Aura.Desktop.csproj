@@ -25,6 +25,7 @@
   <!-- Exclude test files that require xunit — these belong in a separate test project -->
   <ItemGroup>
     <Compile Remove="Tests/**/*.cs" />
+    <Compile Remove="E2E/**/*.cs" />
   </ItemGroup>
 
   <ItemGroup>

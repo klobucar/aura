@@ -1,7 +1,7 @@
 # Aura Build System
 # Builds the Rust core and generates UniFFI bindings for Swift and C#
 
-.PHONY: all build-core generate-bindings generate-swift generate-csharp clean
+.PHONY: all build-core generate-bindings generate-swift generate-csharp clean test-e2e-server test-e2e-desktop test-e2e
 
 # Paths
 RUST_TARGET_DIR := target/release
@@ -72,6 +72,16 @@ test-acme:
 	@echo "🧹 Cleaning up Pebble..."
 	docker-compose -f docker-compose.test.yml down
 
+# Run E2E tests (works on Linux and macOS)
+test-e2e-server:
+	./scripts/run-e2e.sh server
+
+test-e2e-desktop:
+	./scripts/run-e2e.sh desktop
+
+test-e2e:
+	./scripts/run-e2e.sh all
+
 # Clean build artifacts
 clean:
 	@echo "🧹 Cleaning..."
@@ -104,6 +114,9 @@ help:
 	@echo "  generate-csharp  Generate C# bindings for Windows/Desktop"
 	@echo "  install-libs     Copy libraries to client directories"
 	@echo "  test             Run all tests"
+	@echo "  test-e2e-server  Run real-binary aura-server E2E tests"
+	@echo "  test-e2e-desktop Run desktop client E2E tests"
+	@echo "  test-e2e         Run all E2E tests"
 	@echo "  clean            Clean build artifacts"
 	@echo "  dev              Quick rebuild for development"
 	@echo "  docs-serve       Serve documentation locally"

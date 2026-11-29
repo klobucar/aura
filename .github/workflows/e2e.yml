@@ -1,0 +1,144 @@
+name: E2E
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: e2e-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  CARGO_TERM_COLOR: always
+  RUST_BACKTRACE: 1
+  # Keep this in sync with .github/workflows/ci.yml and vendor/opus/autogen.sh.
+  OPUS_MODEL_CHECKSUM: a5177ec6fb7d15058e99e57029746100121f68e4890b1467d4094aa336b6013e
+  # Must match the `uniffi` version in crates/aura-core/Cargo.toml (the
+  # "+v0.32.x" suffix), or generated aura_core.cs fails UniFFI's checksum
+  # validation at runtime.
+  UNIFFI_BINDGEN_CS_TAG: v0.12.0+v0.32.0
+
+permissions: {}
+
+jobs:
+  server-e2e:
+    name: server E2E
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
+      - name: cache opus DNN model data
+        id: opus-dnn-cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            crates/opus16-sys/vendor/opus/dnn/*_data.h
+            crates/opus16-sys/vendor/opus/dnn/*_data.c
+          key: opus-dnn-${{ env.OPUS_MODEL_CHECKSUM }}
+      - name: download opus DNN model data
+        if: steps.opus-dnn-cache.outputs.cache-hit != 'true'
+        working-directory: crates/opus16-sys/vendor/opus
+        run: sh dnn/download_model.sh "$OPUS_MODEL_CHECKSUM"
+      - name: install build deps
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y protobuf-compiler libasound2-dev pkg-config
+      - name: run server E2E tests
+        run: |
+          # Absolute: cargo runs integration tests from crates/aura-server, so a
+          # relative path would land outside the uploaded directory.
+          export AURA_E2E_ARTIFACTS_DIR="$PWD/target/e2e-artifacts/server"
+          mkdir -p "$AURA_E2E_ARTIFACTS_DIR"
+          cargo test -p aura-server --test binary_e2e_tests -- --nocapture
+      - name: upload server E2E artifacts
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: server-e2e-artifacts
+          path: target/e2e-artifacts/server
+          if-no-files-found: ignore
+
+  desktop-e2e:
+    name: desktop E2E
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6.0.0
+        with:
+          dotnet-version: '11.0.x'
+      - name: cache opus DNN model data
+        id: opus-dnn-cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            crates/opus16-sys/vendor/opus/dnn/*_data.h
+            crates/opus16-sys/vendor/opus/dnn/*_data.c
+          key: opus-dnn-${{ env.OPUS_MODEL_CHECKSUM }}
+      - name: download opus DNN model data
+        if: steps.opus-dnn-cache.outputs.cache-hit != 'true'
+        working-directory: crates/opus16-sys/vendor/opus
+        run: sh dnn/download_model.sh "$OPUS_MODEL_CHECKSUM"
+      - name: install build and runtime deps
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y protobuf-compiler libasound2-dev pkg-config wget apt-transport-https
+          . /etc/os-release
+          wget -q "https://packages.microsoft.com/config/ubuntu/${VERSION_ID}/packages-microsoft-prod.deb" -O /tmp/packages-microsoft-prod.deb
+          sudo dpkg -i /tmp/packages-microsoft-prod.deb
+          rm -f /tmp/packages-microsoft-prod.deb
+          sudo apt-get update
+          sudo apt-get install -y libmsquic
+      - name: build Rust core and server
+        run: cargo build --release -p aura-core -p aura-server
+      - name: install uniffi-bindgen-cs
+        run: |
+          if ! uniffi-bindgen-cs --version 2>/dev/null | grep -qF "${UNIFFI_BINDGEN_CS_TAG#v}"; then
+            cargo install --force \
+              --git https://github.com/NordSecurity/uniffi-bindgen-cs \
+              --tag "$UNIFFI_BINDGEN_CS_TAG" \
+              uniffi-bindgen-cs
+          fi
+      - name: generate C# bindings
+        run: |
+          mkdir -p clients/desktop/Generated
+          uniffi-bindgen-cs \
+            --library target/release/libaura_core.so \
+            --out-dir clients/desktop/Generated
+          cp target/release/libaura_core.so clients/desktop/Generated/
+      - name: dotnet restore
+        run: dotnet restore clients/desktop/E2E/Aura.Desktop.E2E.csproj
+      - name: run desktop E2E tests
+        env:
+          AURA_E2E_ARTIFACTS_DIR: target/e2e-artifacts/desktop
+        run: |
+          export AURA_SERVER_BIN="$PWD/target/release/aura-server"
+          export AURA_E2E_ARTIFACTS_DIR="$PWD/target/e2e-artifacts/desktop"
+          mkdir -p "$AURA_E2E_ARTIFACTS_DIR"
+          dotnet test clients/desktop/E2E/Aura.Desktop.E2E.csproj \
+            --no-restore \
+            --verbosity normal \
+            --logger "trx;LogFileName=desktop-e2e.trx" \
+            --results-directory "$AURA_E2E_ARTIFACTS_DIR"
+      - name: upload desktop E2E artifacts
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: desktop-e2e-artifacts
+          path: target/e2e-artifacts/desktop
+          if-no-files-found: ignore
