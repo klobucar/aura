@@ -193,6 +193,24 @@ jobs:
             --library "target/release/$CORE_LIB" \
             --out-dir clients/desktop/Generated
           cp "target/release/$CORE_LIB" clients/desktop/Generated/
+      - name: strip the Rust core
+        # The symbol table is about 4.5 MB the app never uses. Exported
+        # symbols stay, so the C# bindings still find every function; the
+        # bindings were generated above from the unstripped library anyway.
+        # Windows keeps its symbols in a .pdb that isn't packaged.
+        if: runner.os != 'Windows'
+        run: |
+          lib="clients/desktop/Generated/$CORE_LIB"
+          before=$(wc -c < "$lib")
+          if [ "$RUNNER_OS" = "macOS" ]; then
+            strip -x "$lib"
+            # Stripping invalidates the linker's ad-hoc signature, and Apple
+            # Silicon won't load an unsigned library.
+            codesign --force --sign - "$lib"
+          else
+            strip --strip-all "$lib"
+          fi
+          echo "$CORE_LIB: $before -> $(wc -c < "$lib") bytes"
       - name: build libmsquic (Linux)
         # .NET doesn't ship msquic on Linux, so the client bundles its own:
         # pinned msquic with Aura's post-quantum group patch, OpenSSL linked
