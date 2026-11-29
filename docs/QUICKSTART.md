@@ -11,7 +11,7 @@ Install stable Rust and the Protocol Buffers compiler (`protoc`).
 - On macOS, run `brew install protobuf`. If Cargo cannot find it, set `PROTOC` to the path returned by `command -v protoc`.
 - On Debian or Ubuntu, install `protobuf-compiler`, `libasound2-dev`, and `pkg-config`.
 - For the native macOS app, use Xcode on macOS 15 or later.
-- For the desktop app, install the .NET 10 SDK. Windows requires Windows 11 or Windows Server 2022 or later. Linux builds from CI include their own `libmsquic.so.2`; to run a development build on Linux, install `libmsquic` 2.2 or later, or build the bundled one into `clients/desktop/Generated/` with `scripts/build-msquic.sh clients/desktop/Generated` (see `third_party/msquic/README.md`).
+- For the desktop app, install the .NET 11 SDK. Windows requires Windows 11 or Windows Server 2022 or later. Linux builds from CI include their own `libmsquic.so.2`; to run a development build on Linux, install `libmsquic` 2.2 or later, or build the bundled one into `clients/desktop/Generated/` with `scripts/build-msquic.sh clients/desktop/Generated` (see `third_party/msquic/README.md`).
 
 ## 1. Start the server
 

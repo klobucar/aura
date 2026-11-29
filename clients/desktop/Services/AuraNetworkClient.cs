@@ -442,7 +442,7 @@ public class AuraNetworkClient : IAsyncDisposable, IModerationApi
 
     /// <summary>
     /// Probe RTT over the control stream using MSG_PING (0x05) / MSG_PONG (0x06).
-    /// System.Net.Quic in .NET 10 does not expose a QUIC datagram API, so
+    /// System.Net.Quic (still, as of .NET 11) does not expose a QUIC datagram API, so
     /// control-stream Ping/Pong is the protocol-sanctioned RTT mechanism.
     /// </summary>
     private void StartPingLoop()
