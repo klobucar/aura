@@ -55,6 +55,28 @@
                              Condition="'%(Extension)' == '.pdb' And '%(Filename)' != '$(AssemblyName)'" />
     </ItemGroup>
   </Target>
+
+  <!--
+    .NET's Windows runtime pack marks msquic.dll DropFromSingleFile, so a
+    single-file publish leaves it out entirely, and the app then has no QUIC
+    at all (QuicConnection.IsSupported is false and Aura can't connect). Put
+    it back as a bundled native library: it is extracted with the others on
+    first launch, into the directory .NET searches for native libraries.
+  -->
+  <Target Name="AuraBundleMsQuic" AfterTargets="ComputeResolvedFilesToPublishList"
+          Condition="'$(PublishSingleFile)' == 'true' And $(RuntimeIdentifier.StartsWith('win-'))">
+    <ItemGroup>
+      <_AuraMsQuic Include="@(RuntimePackAsset)" Condition="'%(Filename)%(Extension)' == 'msquic.dll'" />
+      <ResolvedFileToPublish Include="@(_AuraMsQuic)"
+                             RelativePath="msquic.dll"
+                             AssetType="native"
+                             CopyToPublishDirectory="PreserveNewest"
+                             DropFromSingleFile="false"
+                             ExcludeFromSingleFile="false" />
+    </ItemGroup>
+    <Error Condition="'@(_AuraMsQuic)' == ''"
+           Text="msquic.dll is not in the .NET runtime pack, so this build would have no QUIC." />
+  </Target>
   
   <ItemGroup>
     <RuntimeHostConfigurationOption Include="System.Net.SocketsHttpHandler.Http3Support" Value="true" />

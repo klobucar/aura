@@ -245,12 +245,15 @@ jobs:
           test -f "$out/$EXE"
           case "$RUNNER_OS" in
             Windows)
-              # A single file: the Rust core is inside the exe (its name is in
-              # the bundle's manifest), and nothing else is beside it.
+              # A single file: the Rust core and msquic are inside the exe
+              # (their names are in the bundle's manifest), nothing is beside
+              # it, and it starts with QUIC available.
               grep -qa "$CORE_LIB" "$out/$EXE"
+              grep -qa msquic.dll "$out/$EXE"
               for f in "$out"/*; do
                 if [ "${f##*/}" != "$EXE" ]; then echo "unexpected file beside the exe: ${f##*/}"; exit 1; fi
               done
+              scripts/windows-launch-test.sh "$out/$EXE"
               ;;
             Linux)
               # A single binary, with the core, msquic and their licences beside it.

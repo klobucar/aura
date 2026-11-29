@@ -14,6 +14,7 @@ on:
       - 'third_party/msquic/**'
       - 'scripts/build-msquic.sh'
       - 'scripts/quic-smoke/**'
+      - 'scripts/windows-launch-test.sh'
       - '.github/workflows/desktop.yml'
 
 concurrency:
@@ -164,10 +165,16 @@ jobs:
         run: |
           dotnet publish clients/desktop/Aura.Desktop.csproj -c Release -r win-x64 \
             --self-contained true -o dist/aura-desktop-win-x64
-          # A single file, with the Rust core inside it (named in the bundle).
+          # A single file, with the Rust core and msquic inside it (named in
+          # the bundle).
           test -f dist/aura-desktop-win-x64/Aura.Desktop.exe
           grep -qa aura_core.dll dist/aura-desktop-win-x64/Aura.Desktop.exe
+          grep -qa msquic.dll dist/aura-desktop-win-x64/Aura.Desktop.exe
           [ "$(ls dist/aura-desktop-win-x64)" = "Aura.Desktop.exe" ]
+      - name: launch test
+        # Starts the exe on this Windows runner: it must extract its native
+        # libraries and load QUIC.
+        run: scripts/windows-launch-test.sh dist/aura-desktop-win-x64/Aura.Desktop.exe
 
   linux-msquic:
     # .NET doesn't ship msquic on Linux, so the client bundles its own
