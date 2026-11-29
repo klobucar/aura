@@ -24,6 +24,19 @@
     <Product>Aura</Product>
   </PropertyGroup>
 
+  <!--
+    The SDK appends the commit to the informational version (0.1.0+<sha>).
+    Use the short hash, the build identifier the server and the macOS app
+    show. Only the version string changes; Source Link keeps the full one.
+  -->
+  <Target Name="AuraShortSourceRevision"
+          BeforeTargets="AddSourceRevisionToInformationalVersion"
+          Condition="'$(SourceRevisionId)' != ''">
+    <PropertyGroup>
+      <SourceRevisionId Condition="$(SourceRevisionId.Length) &gt; 7">$(SourceRevisionId.Substring(0, 7))</SourceRevisionId>
+    </PropertyGroup>
+  </Target>
+
   <ItemGroup>
     <AssemblyAttribute Include="System.Runtime.Versioning.SupportedOSPlatformAttribute">
       <_Parameter1>windows</_Parameter1>

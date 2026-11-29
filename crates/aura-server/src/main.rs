@@ -151,7 +151,7 @@ fn print_help() {
          \tlist-users                           List all registered users\n\n\
          NOTE:\n\
          \tOffline promote-admin and unban changes require a server restart if aura-server is running.",
-        env!("CARGO_PKG_VERSION")
+        aura_server::build_info::version_line()
     );
 }
 
@@ -330,7 +330,7 @@ async fn main() -> Result<()> {
             return Ok(());
         }
         CliAction::Version => {
-            println!("aura-server {}", env!("CARGO_PKG_VERSION"));
+            println!("aura-server {}", aura_server::build_info::version_line());
             return Ok(());
         }
         CliAction::PromoteAdmin(_) | CliAction::Unban(_) | CliAction::ListUsers => {

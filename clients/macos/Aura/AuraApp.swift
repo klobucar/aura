@@ -37,6 +37,21 @@ struct AuraApp: App {
         .defaultSize(width: 960, height: 640)
         .commands {
             CommandGroup(replacing: .newItem) { }
+            CommandGroup(replacing: .appInfo) {
+                Button("About Aura") { Self.showAboutPanel() }
+            }
         }
+    }
+
+    /// The standard About panel, showing the commit as the build: "Version
+    /// 0.1.0 (a1b2c3d)". CFBundleVersion stays the numeric build number macOS
+    /// needs; scripts/stamp_macos_build.sh writes both at build time.
+    private static func showAboutPanel() {
+        var options: [NSApplication.AboutPanelOptionKey: Any] = [:]
+        if let commit = Bundle.main.object(forInfoDictionaryKey: "AuraBuildCommit") as? String {
+            options[.version] = commit
+        }
+        NSApplication.shared.orderFrontStandardAboutPanel(options: options)
+        NSApplication.shared.activate()
     }
 }

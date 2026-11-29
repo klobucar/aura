@@ -268,8 +268,9 @@ pub fn render(state: &ServerState) -> String {
     header(&mut out, "aura_build_info", "gauge", "Server build.");
     let _ = writeln!(
         out,
-        "aura_build_info{{version=\"{}\"}} 1",
-        env!("CARGO_PKG_VERSION")
+        "aura_build_info{{version=\"{}\",commit=\"{}\"}} 1",
+        crate::build_info::VERSION,
+        crate::build_info::COMMIT.unwrap_or("")
     );
 
     header(

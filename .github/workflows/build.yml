@@ -84,7 +84,10 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y protobuf-compiler
       - name: build server
-        run: cargo build --release --locked -p aura-server --bin aura-server
+        # `aura-server --version` reports the short commit it was built from.
+        run: |
+          export AURA_BUILD_COMMIT="${GITHUB_SHA::7}"
+          cargo build --release --locked -p aura-server --bin aura-server
       - name: package
         # Built against the runner's glibc (Ubuntu 24.04), so it needs that
         # or newer. The Dockerfile remains the way to get a self-contained

@@ -191,6 +191,7 @@
 				26CEE0C12EEE01F4007D1C27 /* Frameworks */,
 				26CEE0C22EEE01F4007D1C27 /* Resources */,
 				263FF9DA2EF3E54900DFDBF7 /* Embed Libraries */,
+				A0C0DE0000000000000000B1 /* Stamp Build Commit */,
 			);
 			buildRules = (
 			);
@@ -363,6 +364,26 @@
 			runOnlyForDeploymentPostprocessing = 0;
 			shellPath = /bin/sh;
 			shellScript = "# Type a script or drag a script file from your workspace to insert its path.\n\"${SRCROOT}/../../scripts/build_macos.sh\"\n";
+		};
+		A0C0DE0000000000000000B1 /* Stamp Build Commit */ = {
+			isa = PBXShellScriptBuildPhase;
+			alwaysOutOfDate = 1;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			inputFileListPaths = (
+			);
+			inputPaths = (
+				"$(TARGET_BUILD_DIR)/$(INFOPLIST_PATH)",
+			);
+			name = "Stamp Build Commit";
+			outputFileListPaths = (
+			);
+			outputPaths = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/sh;
+			shellScript = "\"${SRCROOT}/../../scripts/stamp_macos_build.sh\"\n";
 		};
 /* End PBXShellScriptBuildPhase section */
 
