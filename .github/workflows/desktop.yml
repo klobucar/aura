@@ -14,7 +14,7 @@ on:
       - 'third_party/msquic/**'
       - 'scripts/build-msquic.sh'
       - 'scripts/quic-smoke/**'
-      - 'scripts/windows-launch-test.sh'
+      - 'scripts/desktop-launch-test.sh'
       - '.github/workflows/desktop.yml'
 
 concurrency:
@@ -174,7 +174,7 @@ jobs:
       - name: launch test
         # Starts the exe on this Windows runner: it must extract its native
         # libraries and load QUIC.
-        run: scripts/windows-launch-test.sh dist/aura-desktop-win-x64/Aura.Desktop.exe
+        run: scripts/desktop-launch-test.sh dist/aura-desktop-win-x64/Aura.Desktop.exe
 
   linux-msquic:
     # .NET doesn't ship msquic on Linux, so the client bundles its own
@@ -267,7 +267,7 @@ jobs:
       - name: install build deps
         run: |
           sudo apt-get update
-          sudo apt-get install -y protobuf-compiler libasound2-dev pkg-config
+          sudo apt-get install -y protobuf-compiler libasound2-dev pkg-config xvfb
       - name: build Rust core
         run: cargo build --release -p aura-core
       - name: install uniffi-bindgen-cs
@@ -300,6 +300,8 @@ jobs:
           test -f "$out/libmsquic.so.2"
           test -f "$out/licenses/LICENSE.msquic"
           test -f "$out/licenses/LICENSE.openssl"
+          # Start it under a virtual display: it must load its libraries and QUIC.
+          xvfb-run -a scripts/desktop-launch-test.sh "$out/Aura.Desktop"
           tar -C "$RUNNER_TEMP" -czf "aura-desktop-linux-$ARCH.tar.gz" "aura-desktop-linux-$ARCH"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

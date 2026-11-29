@@ -31,45 +31,31 @@ public static class NativeLibraryLoader
         if (libraryName != "aura_core")
             return IntPtr.Zero; // Let default resolution handle it
         
-        Console.WriteLine($"[NativeLibraryLoader] Resolving: {libraryName}");
-        
-        // Get the directory where the executable is located
-        string? exeDir = Path.GetDirectoryName(Environment.ProcessPath);
-        if (exeDir == null)
-        {
-            Console.WriteLine("[NativeLibraryLoader] Could not determine executable directory");
-            return IntPtr.Zero;
-        }
-        
+        if (_handle != IntPtr.Zero)
+            return _handle;
+
         // Try different library names based on platform
         string[] candidateNames = RuntimeInformation.IsOSPlatform(OSPlatform.Windows)
             ? new[] { "aura_core.dll", "libaura_core.dll" }
             : RuntimeInformation.IsOSPlatform(OSPlatform.OSX)
                 ? new[] { "libaura_core.dylib", "aura_core.dylib" }
                 : new[] { "libaura_core.so", "aura_core.so" };
-        
-        foreach (var name in candidateNames)
+
+        // Beside the executable in a folder build; in the extraction directory
+        // in a single-file build (see NativeSearchPaths).
+        var fullPath = NativeSearchPaths.Find(candidateNames);
+        if (fullPath != null && NativeLibrary.TryLoad(fullPath, out IntPtr handle))
         {
-            string fullPath = Path.Combine(exeDir, name);
-            Console.WriteLine($"[NativeLibraryLoader] Trying: {fullPath}");
-            
-            if (File.Exists(fullPath))
-            {
-                Console.WriteLine($"[NativeLibraryLoader] Found library: {fullPath}");
-                
-                if (NativeLibrary.TryLoad(fullPath, out IntPtr handle))
-                {
-                    Console.WriteLine($"[NativeLibraryLoader] ✓ Successfully loaded: {fullPath}");
-                    return handle;
-                }
-                else
-                {
-                    Console.WriteLine($"[NativeLibraryLoader] ✗ Failed to load: {fullPath}");
-                }
-            }
+            Console.WriteLine($"[NativeLibraryLoader] ✓ Loaded {fullPath}");
+            _handle = handle;
+            return handle;
         }
-        
-        Console.WriteLine($"[NativeLibraryLoader] Could not find {libraryName}");
-        return IntPtr.Zero;
+
+        Console.WriteLine(fullPath == null
+            ? $"[NativeLibraryLoader] {libraryName} not found in {string.Join(", ", NativeSearchPaths.Directories)}; using default probing"
+            : $"[NativeLibraryLoader] ✗ Failed to load {fullPath}; using default probing");
+        return IntPtr.Zero; // Let default resolution try
     }
+
+    private static IntPtr _handle;
 }
