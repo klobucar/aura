@@ -153,7 +153,7 @@ clear.
 ### 4.4 Recording & Playback
 - [ ] Local recording (encrypted)
 - [ ] Audio file playback to channel
-- [ ] Text-to-speech integration — macOS ✅ (`TtsManager`, speaks chat and join/leave); desktop not started
+- [x] Text-to-speech in both clients: reads other people's chat in the channel you're viewing, and joins and leaves there. Links are spoken by site ("YouTube link", "link to example.com"), never read out, through aura-core's `TtsFormatter`. macOS uses AVSpeechSynthesizer, Windows SAPI, and Linux speech-dispatcher or espeak-ng
 
 **Milestone**: Feature parity with Mumble 1.4.x
 
