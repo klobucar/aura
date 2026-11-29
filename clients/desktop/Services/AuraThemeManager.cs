@@ -1,4 +1,5 @@
 using System;
+using System.Diagnostics.CodeAnalysis;
 using Avalonia;
 using Avalonia.Markup.Xaml.Styling;
 
@@ -37,6 +38,8 @@ public static class AuraThemeManager
     /// Replace the palette dictionary in Application.Resources. A no-op if the
     /// app isn't up yet or the requested theme is already current.
     /// </summary>
+    [UnconditionalSuppressMessage("Trimming", "IL2026",
+        Justification = "The palettes are compiled XAML in this assembly, which trimming leaves whole (TrimMode=partial), so the loader still finds them.")]
     public static void Apply(AuraThemeType theme)
     {
         var app = Application.Current;
@@ -47,16 +50,22 @@ public static class AuraThemeManager
 
         try
         {
-            merged[PaletteSlot] = new ResourceInclude(new Uri("avares://Aura.Desktop/App.axaml"))
+            var palette = new ResourceInclude(new Uri("avares://Aura.Desktop/App.axaml"))
             {
                 Source = new Uri($"avares://Aura.Desktop/Themes/{theme}.axaml"),
             };
+            // ResourceInclude loads lazily; load now so a palette that can't
+            // be loaded fails here, not at the first colour lookup.
+            _ = palette.Loaded;
+            merged[PaletteSlot] = palette;
             Current = theme;
+            Console.WriteLine($"[Theme] Applied {theme}");
         }
-        catch
+        catch (Exception ex)
         {
             // A palette that won't load must never take the window with it; the
             // dictionary already merged in App.axaml stays in place.
+            Console.WriteLine($"[Theme] Could not load {theme}: {ex.Message}");
         }
     }
 }

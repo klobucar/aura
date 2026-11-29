@@ -20,15 +20,13 @@ namespace Aura.Desktop.Services;
 /// in place and keeps that key, so the account it is pinned to (and any
 /// <c>AURA_BOOTSTRAP_ADMIN_KEY</c> naming it) carries over.
 /// </summary>
-public sealed class UserIdentity : IDisposable
+public sealed partial class UserIdentity : IDisposable
 {
     /// <summary>The <c>identity.json</c> format this client writes.</summary>
     public const int FileVersion = 2;
 
     private const int SecretLength = 64;
     private const int LegacyEd25519SecretLength = 32;
-
-    private static readonly JsonSerializerOptions WriteOptions = new() { WriteIndented = true };
 
     private readonly byte[] _secret;
     private bool _disposed;
@@ -129,7 +127,7 @@ public sealed class UserIdentity : IDisposable
     /// </summary>
     public static UserIdentity Load(string path)
     {
-        var file = JsonSerializer.Deserialize<IdentityFile>(File.ReadAllText(path))
+        var file = JsonSerializer.Deserialize(File.ReadAllText(path), IdentityJsonContext.Default.IdentityFile)
             ?? throw new InvalidDataException($"{path}: empty identity file");
 
         // Version 1 files had no Version field, so it reads as 0.
@@ -208,7 +206,7 @@ public sealed class UserIdentity : IDisposable
             DisplayName = DisplayName,
             IdentitySecretHex = Convert.ToHexStringLower(_secret),
             CreatedAt = CreatedAt,
-        }, WriteOptions);
+        }, IdentityJsonContext.Default.IdentityFile);
 
         var tmp = path + ".tmp";
         try
@@ -294,6 +292,16 @@ public sealed class UserIdentity : IDisposable
         {
             throw new InvalidDataException($"{path}: {field} is not valid hex");
         }
+    }
+
+    /// <summary>
+    /// Source-generated JSON for identity.json, so a trimmed build (where
+    /// reflection-based System.Text.Json is off) can still read and write it.
+    /// </summary>
+    [JsonSourceGenerationOptions(WriteIndented = true)]
+    [JsonSerializable(typeof(IdentityFile))]
+    private sealed partial class IdentityJsonContext : JsonSerializerContext
+    {
     }
 
     /// <summary>

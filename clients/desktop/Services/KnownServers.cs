@@ -51,7 +51,7 @@ public class KnownServers
             if (File.Exists(FilePath))
             {
                 var json = File.ReadAllText(FilePath);
-                _fingerprints = JsonSerializer.Deserialize<ConcurrentDictionary<string, string>>(json) 
+                _fingerprints = JsonSerializer.Deserialize(json, AuraJsonContext.Default.ConcurrentDictionaryStringString) 
                     ?? new ConcurrentDictionary<string, string>();
             }
         }
@@ -72,7 +72,7 @@ public class KnownServers
                 Directory.CreateDirectory(dir);
             }
 
-            var json = JsonSerializer.Serialize(_fingerprints, new JsonSerializerOptions { WriteIndented = true });
+            var json = JsonSerializer.Serialize(_fingerprints, AuraJsonContext.Default.ConcurrentDictionaryStringString);
             File.WriteAllText(FilePath, json);
         }
         catch (Exception ex)
