@@ -232,7 +232,10 @@ jobs:
             tar -C dist -czf "dist/$archive" "$name"
           fi
           rm -rf "dist/$name"
-          (cd dist && shasum -a 256 "$archive" > "$archive.sha256")
+          # Git Bash on Windows has sha256sum but no shasum; macOS has shasum.
+          # Both print "<hash>  <file>", which sha256sum -c reads.
+          if command -v sha256sum >/dev/null; then sha=(sha256sum); else sha=(shasum -a 256); fi
+          (cd dist && "${sha[@]}" "$archive" > "$archive.sha256")
           cat "dist/$archive.sha256"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
