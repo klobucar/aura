@@ -1,27 +1,14 @@
-# Welcome to Aura
+# Aura documentation
 
-Aura is a next-generation VoIP platform focusing on **privacy**, **spatial audio (Raycasting)**, and **end-to-end encryption (MLS)**.
+Aura is self-hosted voice and text chat for small groups. The native macOS app and the Windows and Linux desktop app support encrypted voice, text, and file sharing. Aura is pre-alpha. See the [security review](08_security_review.md) before using it.
 
-This documentation portal provides deep technical insights into how Aura works, how to build it, and how to contribute to its ecosystem.
+| I want to… | Start here |
+|---|---|
+| Run a server and join a channel | [Quickstart](QUICKSTART.md) |
+| Build my own client | [Custom client guide](development/custom_client_guide.md) and [Aura Core API reference](development/aura_core_api.md) |
+| Implement the wire protocol | [Control stream](protocol/control_stream.md), [audio packets](development/codec_and_protocol.md), and [file transfers](protocol/file_transfer.md) |
+| Understand the security model | [Threat model](THREAT_MODEL.md) and [MLS security](MLS_SECURITY.md) |
+| Understand the codebase | [Server architecture](diagrams/02_server_architecture.md), [macOS client](diagrams/03_client_architecture.md), and [.NET client](diagrams/03_desktop_client_architecture.md) |
+| See what's planned | [Roadmap](ROADMAP.md) |
 
-## Key Features
-
-- **End-to-End Encryption**: Built on the MLS (Messaging Layer Security) and DAVE protocols.
-- **Ultra-Low Latency**: Native QUIC transport optimized for audio datagrams.
-- **Spatial Audio**: Real-time raycasting for immersive voice environments.
-- **Privacy First**: TOFU (Trust-On-First-Use) authentication model with Ed25519 identities.
-
-## Quick Start
-
-- **Architecture Overview**: Understand the [Server Architecture](diagrams/02_server_architecture.md) and [Client Design](diagrams/03_client_architecture.md).
-- **Protocol Flow**: See how connections are established in the [Protocol Flow](diagrams/01_protocol_flow.md).
-- **Development**: Learn about our [Architecture Patterns](development/architecture_patterns.md) and [Testing Standards](development/testing_standards.md).
-
-## Project Structure
-
-Aura is organized as a monorepo:
-
-- `crates/`: Rust source code for server, protocol, and core library.
-- `clients/`: Native client applications (Swift/macOS, C#/Desktop).
-- `docs/`: Technical specifications and diagrams.
-- `scripts/`: Utility scripts for development and deployment.
+The Rust crates live in `crates/`, the apps in `clients/`, and the build and deployment helpers in `scripts/`.

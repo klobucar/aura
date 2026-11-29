@@ -35,7 +35,7 @@ The first eight bytes (`session_id`, `epoch_hint`, `sequence`) are the AEAD's as
 "aura-audio-v2" || 0x02 || session_id (u32 BE) || epoch_hint (u16 BE) || sequence (u16 BE)
 ```
 
-That is 21 bytes: the 13-byte label, the format version, and the header fields exactly as they appear on the wire. Without it the server, which is untrusted, could replay any genuine frame of the current epoch under a fresh sequence number, and the receiver would play it again; or it could re-stamp a frame far ahead to move the receiver's replay window. The per-sender keys already stop it forging audio or changing who a frame is attributed to.
+That is 22 bytes: the 13-byte label, the format version, and the header fields exactly as they appear on the wire. Without it the server, which is untrusted, could replay any genuine frame of the current epoch under a fresh sequence number, and the receiver would play it again; or it could re-stamp a frame far ahead to move the receiver's replay window. The per-sender keys already stop it forging audio or changing who a frame is attributed to.
 
 The receiver derives the associated data from the header it received, so the epoch fallback (trying older keys) still works: each candidate key is tried with the same associated data.
 
@@ -75,9 +75,8 @@ The pipeline follows this strict flow:
 5. **Transmit**: Encapsulate in `FastAudioPacket` and send as QUIC datagram.
 
 ### Playback (Receiver)
-1. **Parser**: Validate header and `session_id`.
-2. **Jitter Buffer**: Handle out-of-order and late packets.
-3. **Decrypt**: DAVE validation, including the header.
-4. **Opus Decode**: Handle Packet Loss Concealment (PLC).
-5. **Spatial Mix**: Apply Raycasting/HRTF based on the sender's 3D position.
-6. **Playback**: 16kHz or 48kHz PCM output.
+1. Parse the packet header and look up the sender's key.
+2. Authenticate the header and decrypt the Opus payload. Check the replay window before queuing it.
+3. Use the jitter buffer to handle out-of-order or late packets.
+4. Decode Opus, using packet loss concealment or redundancy when available.
+5. Apply per-sender gain and mix the decoded frames for 48 kHz mono playback.

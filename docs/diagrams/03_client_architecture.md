@@ -95,7 +95,7 @@ graph TB
   - Handles transmit (`sendAudioDatagram`) and receive (`handleAudioPacket`)
 - **AudioCapture** - Captures 48kHz mono PCM from microphone
 - **AudioPlayback** - Plays mixed audio via AVAudioEngine
-- **UserIdentity** - Manages Ed25519 keypair in Keychain
+- **UserIdentity** - Stores the hybrid Ed25519 and ML-DSA-65 identity in Keychain
 
 ### Rust Core (UniFFI)
 - **AudioSenderWrapper** - Encodes (Opus) + encrypts (DAVE) outgoing audio
@@ -107,14 +107,14 @@ graph TB
 ### Network Layer
 - **QUIC** - TLS 1.3 encrypted transport
 - **Control Stream** - Reliable ordered messages (auth, join, text)
-- **Datagrams** - Unreliable low-latency audio packets (opcode 0x01)
+- **Datagrams** - Unreliable low-latency audio packets (type `0x02`)
 
 ## Data Flows
 
 ### Voice Transmit (Alice → Server → Bob)
 1. Mic → AudioCapture → PCM Data
 2. PCM → AudioSenderWrapper → Encrypted Packet
-3. Packet → QuicNetworkClient → QUIC Datagram (0x01)
+3. Packet → QuicNetworkClient → QUIC datagram (`0x02`) or reliable fallback frame (`0x21`)
 4. Server relays to Bob's QuicNetworkClient
 5. Bob's QuicNetworkClient → AudioReceiverWrapper → Decrypt/Decode
 6. AudioReceiverWrapper.popMixed() → AudioPlayback → Speakers
@@ -135,15 +135,13 @@ sequenceDiagram
     participant Peer as Peer Client
 
     UI->>Client: sendText("Hello")
-    Note right of UI: Gen msg_UUIDv4 (Optimistic)
+    Note over UI,Client: Sender displays its message locally
     
     Client->>Client: Encrypt (XChaCha20)
-    Client->>Server: TEXT Packet [msg_ID][Ciphertext]
+    Client->>Server: 0x30 EncryptedTextPacket protobuf
     
     Server->>Server: Relay (Zero-Knowledge)
-    Server-->>Client: Echo [msg_ID][Ciphertext]
     Server-->>Peer: Relay [msg_ID][Ciphertext]
     
     Peer->>Peer: Decrypt & Display
-    Client->>Client: Match Echo by msg_ID (Dedupe)
 ```

@@ -28,7 +28,7 @@ to retrain models. The directory is removed after every subtree pull (see
 ## What's not in git
 
 The trained neural-net weight blobs (`dnn/*_data.{c,h}` and
-`dnn/plc_data.{c,h}`) are downloaded at build time by
+`dnn/plc_data.{c,h}`) are fetched before the build by
 `dnn/download_model.sh`, which fetches `opus_data-<sha>.tar.gz` from
 `media.xiph.org`. The checksum is pinned in `vendor/opus/autogen.sh` and
 kept in sync with the `OPUS_MODEL_CHECKSUM` env var across all three GitHub
