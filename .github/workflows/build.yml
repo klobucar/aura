@@ -243,12 +243,26 @@ jobs:
           dotnet publish clients/desktop/Aura.Desktop.csproj -c Release -r "$RID" \
             --self-contained true -o "$out"
           test -f "$out/$EXE"
-          test -f "$out/$CORE_LIB"
-          if [ "$RUNNER_OS" = "Linux" ]; then
-            test -f "$out/libmsquic.so.2"
-            test -f "$out/licenses/LICENSE.msquic"
-            test -f "$out/licenses/LICENSE.openssl"
-          fi
+          case "$RUNNER_OS" in
+            Windows)
+              # A single file: the Rust core is inside the exe (its name is in
+              # the bundle's manifest), and nothing else is beside it.
+              grep -qa "$CORE_LIB" "$out/$EXE"
+              for f in "$out"/*; do
+                if [ "${f##*/}" != "$EXE" ]; then echo "unexpected file beside the exe: ${f##*/}"; exit 1; fi
+              done
+              ;;
+            Linux)
+              # A single binary, with the core, msquic and their licences beside it.
+              test -f "$out/$CORE_LIB"
+              test -f "$out/libmsquic.so.2"
+              test -f "$out/licenses/LICENSE.msquic"
+              test -f "$out/licenses/LICENSE.openssl"
+              ;;
+            *)
+              test -f "$out/$CORE_LIB"
+              ;;
+          esac
       - name: package
         # One archive per platform with a SHA-256 file beside it. A tarball
         # keeps the executable bit, which a zip would lose; Windows gets a

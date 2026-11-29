@@ -164,8 +164,10 @@ jobs:
         run: |
           dotnet publish clients/desktop/Aura.Desktop.csproj -c Release -r win-x64 \
             --self-contained true -o dist/aura-desktop-win-x64
+          # A single file, with the Rust core inside it (named in the bundle).
           test -f dist/aura-desktop-win-x64/Aura.Desktop.exe
-          test -f dist/aura-desktop-win-x64/aura_core.dll
+          grep -qa aura_core.dll dist/aura-desktop-win-x64/Aura.Desktop.exe
+          [ "$(ls dist/aura-desktop-win-x64)" = "Aura.Desktop.exe" ]
 
   linux-msquic:
     # .NET doesn't ship msquic on Linux, so the client bundles its own
