@@ -1,6 +1,6 @@
 [package]
 name = "aura-telemetry"
-version = "0.1.0"
+version.workspace = true
 edition = "2021"
 license = "Apache-2.0"
 description = "Opt-in OpenTelemetry tracing for Aura that exports only Aura's own spans"

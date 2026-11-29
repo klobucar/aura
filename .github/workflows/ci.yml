@@ -33,6 +33,10 @@ jobs:
         with:
           components: rustfmt
       - run: cargo fmt --all -- --check
+      - name: versions agree
+        # Cargo, the desktop client and the macOS project carry one version
+        # (scripts/version.sh).
+        run: scripts/version.sh check
 
   test:
     name: cargo test
