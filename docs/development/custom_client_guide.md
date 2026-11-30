@@ -33,7 +33,7 @@ Ordinary control frames use `[type: u8][payload length: u32 LE][payload]`. Read 
 | `encode_join_channel_request`, `encode_mls_envelope`, `encode_encrypted_text_packet` | A protobuf payload. Prepend the type and length. |
 | `decode_auth_response`, `decode_server_state`, `decode_mls_envelope` | Pass the payload after reading the five-byte header. |
 
-Send a bare stream `0x00` every 10 seconds for application keepalive. Use the protocol reference for [payload limits and message types](../protocol/control_stream.md#framing), [RTT probes](../protocol/control_stream.md#control-stream-ping-0x05-0x06), and [close codes](../protocol/control_stream.md#connection-close-codes).
+Send a bare stream `0x00` every 10 seconds for application keepalive; the server ends a session that sends nothing for 20 seconds. Close the QUIC connection when your app quits, so the server sees the user leave at once instead of after that timeout. Use the protocol reference for [payload limits and message types](../protocol/control_stream.md#framing), [RTT probes](../protocol/control_stream.md#control-stream-ping-0x05-0x06), and [close codes](../protocol/control_stream.md#connection-close-codes).
 
 ### Certificate pins and invite links
 

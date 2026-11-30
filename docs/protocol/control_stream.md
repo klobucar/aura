@@ -165,6 +165,7 @@ The server closes a connection with a QUIC application error code:
 |------|--------|---------|
 | `0x00` | (empty) | Protocol error, refused login, or normal shutdown |
 | `0x01` | `banned` | The account was banned while connected. Logging in again is refused until it is unbanned. |
+| `0x02` | `timed out` | Nothing arrived from the client for 20 seconds (see [Keepalive](#keepalive)). The session has left its channel; reconnect to continue. |
 
 ## Profile updates
 
@@ -195,4 +196,4 @@ Use the channel ID in each event to update the correct roster. Presence tracks r
 
 ## Keepalive
 
-Clients send the one-byte `0x00` keepalive on the control stream every 10 seconds. The server consumes it without a reply and closes sessions after 30 seconds without application traffic. For a timed response, use the [RTT probe](#control-stream-ping-0x05-0x06).
+Clients send the one-byte `0x00` keepalive on the control stream every 10 seconds. The server consumes it without a reply. It checks every 5 seconds and ends a session that has sent nothing for 20 seconds, closing with code `0x02`: the session leaves its channel and its MLS groups, so a crashed or hung client doesn't hold up joins and leaves for everyone else. A client that quits should close its connection, so the server sees it leave at once. For a timed response, use the [RTT probe](#control-stream-ping-0x05-0x06).
