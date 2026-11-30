@@ -133,6 +133,17 @@ struct ContentView: View {
         // handling the link instead of SwiftUI opening a second one.
         .onOpenURL(perform: handleOpenURL)
         .handlesExternalEvents(preferring: ["*"], allowing: ["*"])
+        // Quitting closes the connection, so the server sees the user leave at
+        // once: everyone else sees it, and a channel's encryption group (if we
+        // held it) is handed on straight away. Exiting without closing leaves
+        // the server waiting for its silence timeout. Network.framework sends
+        // the close on its own queue; the short pause lets it go out before
+        // the process ends.
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.willTerminateNotification)) { _ in
+            guard client != nil else { return }
+            disconnect()
+            Thread.sleep(forTimeInterval: 0.2)
+        }
         .alert(
             "Invalid invite link",
             isPresented: Binding(get: { inviteError != nil }, set: { if !$0 { inviteError = nil } }),

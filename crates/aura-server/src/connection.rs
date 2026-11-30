@@ -71,6 +71,15 @@ const MSG_SERVER_MUTE: u8 = 0x4D;
 /// QUIC application error code the server closes a connection with when the
 /// account has just been banned.
 const CLOSE_BANNED: u32 = 0x01;
+/// QUIC application error code for a session ended by the silence watchdog.
+const CLOSE_TIMED_OUT: u32 = 0x02;
+
+/// How often the session loop checks for silence (and sends its keepalive
+/// datagram).
+const WATCHDOG_INTERVAL: std::time::Duration = std::time::Duration::from_secs(5);
+/// A session that sends nothing for this long is ended. Clients send at least
+/// every 10 s, so this allows two missed keepalives and several pings.
+const SESSION_SILENCE_LIMIT: std::time::Duration = std::time::Duration::from_secs(20);
 
 // MLS Protocol messages
 const MSG_MLS_JOIN: u8 = 0x50; // Client sends key package on channel join
@@ -580,10 +589,16 @@ async fn handle_connection(conn: Connection, state: Arc<ServerState>) -> Result<
     // Send initial state of all channels to the new user
     state.send_server_snapshot(session_id).await;
 
-    // Keepalive interval
-    let mut keepalive = tokio::time::interval(std::time::Duration::from_secs(10));
+    // Silence watchdog. Clients send something at least every 10 s (control
+    // keepalives; pings every 3-5 s; audio while talking), so a session quiet
+    // for SESSION_SILENCE_LIMIT has crashed, hung or lost its network. It is
+    // ended then, which removes it from its channel's MLS groups and hands
+    // the founder role on: until that happens, joins and leaves in its
+    // channel wait on a member who is gone. QUIC's own keep-alives can't
+    // catch a hung app; its network thread still answers them.
+    let mut keepalive = tokio::time::interval(WATCHDOG_INTERVAL);
     let mut last_activity = std::time::Instant::now();
-    let keepalive_timeout = std::time::Duration::from_secs(30);
+    let keepalive_timeout = SESSION_SILENCE_LIMIT;
 
     // Reader handle for datagrams (cloned)
     let datagram_conn = conn.clone();
@@ -718,7 +733,12 @@ async fn handle_connection(conn: Connection, state: Arc<ServerState>) -> Result<
                             }
                         }
                     }
-                    Err(_) => break, // Stream closed/error
+                    Err(_) => {
+                        // The client closed (quit or disconnected) or the
+                        // connection dropped.
+                        info!("[{}] Session {} left: {}", remote, session_id, ctx.conn.close_reason().map(|r| r.to_string()).unwrap_or_else(|| "control stream ended".into()));
+                        break;
+                    }
                 }
             }
 
@@ -737,7 +757,8 @@ async fn handle_connection(conn: Connection, state: Arc<ServerState>) -> Result<
             // 4. Keepalive timer
             _ = keepalive.tick() => {
                 if last_activity.elapsed() > keepalive_timeout {
-                    warn!("[{}] Session {} timed out", remote, session_id);
+                    warn!("[{}] Session {} timed out: nothing received for {}s", remote, session_id, keepalive_timeout.as_secs());
+                    ctx.conn.close(CLOSE_TIMED_OUT.into(), b"timed out");
                     break;
                 }
                 // Send keepalive ping via datagram

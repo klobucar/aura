@@ -295,4 +295,51 @@ public sealed class DesktopE2ETests
             await retryClient.DisposeAsync();
         });
     }
+
+    [Fact]
+    public async Task Closing_The_Client_Leaves_At_Once_And_The_Group_Moves_On()
+    {
+        await using var fixture = new AuraServerFixture();
+        await fixture.InitializeAsync();
+
+        var roomTcs = new TaskCompletionSource<ChannelInfo>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var (alice, _, _) = await fixture.ConnectClientAsync(fixture.AdminIdentity);
+        await using var _a = alice;
+        alice.OnServerSnapshot += state =>
+        {
+            var ch = state.Channels.FirstOrDefault(c => c.Name == "e2e-quit");
+            if (ch != null) roomTcs.TrySetResult(ch);
+        };
+        await alice.CreateChannelAsync("e2e-quit", "quit test", null);
+        var channel = await WaitForAsync(roomTcs, "e2e-quit channel");
+        await alice.JoinChannelAsync(channel.ChannelId);
+
+        var (bob, bobId, _) = await fixture.CreateAndConnectUserAsync("BobQuit");
+        using var __b = bobId;
+        await bob.JoinChannelAsync(channel.ChannelId);
+        await WaitForSharedEpochAsync(alice, bob, channel.ChannelId);
+
+        var bobSession = bob.UserId;
+        var epochWithBob = alice.CurrentTextEpoch(channel.ChannelId) ?? 0;
+        var leftTcs = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        alice.OnUserLeft += (channelId, sessionId) =>
+        {
+            if (channelId == channel.ChannelId && sessionId == bobSession)
+                leftTcs.TrySetResult(true);
+        };
+
+        // What the app does on quit: close the connection.
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+        await bob.DisposeAsync();
+
+        // Seen as a leave straight away, not after the server's 20 s silence
+        // limit or QUIC's 30 s idle timeout.
+        Assert.True(await WaitForAsync(leftTcs, "Alice seeing Bob leave", TimeSpan.FromSeconds(5)));
+
+        // And the group carries on: the server asks Alice (the founder) to
+        // remove Bob, and her commit moves the text group to a new epoch.
+        await PollUntilAsync(() => (alice.CurrentTextEpoch(channel.ChannelId) ?? 0) > epochWithBob,
+            "Alice's text group past the epoch Bob was in", TimeSpan.FromSeconds(5));
+        Assert.True(sw.Elapsed < TimeSpan.FromSeconds(10), $"took {sw.Elapsed}");
+    }
 }

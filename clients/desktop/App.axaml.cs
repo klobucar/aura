@@ -36,13 +36,64 @@ public partial class App : Application
                 viewModel.ApplyInviteLink(args[0]);
             }
 
-            desktop.MainWindow = new MainWindow
+            var mainWindow = new MainWindow
             {
                 DataContext = viewModel,
             };
+            desktop.MainWindow = mainWindow;
+            LeaveOnQuit(desktop, mainWindow, viewModel);
         }
 
         base.OnFrameworkInitializationCompleted();
+    }
+
+    /// <summary>
+    /// Disconnect before the app goes away, so the server sees the session
+    /// close at once: everyone sees the user leave, and if they held a
+    /// channel's encryption group (its founder) the server hands that on
+    /// straight away. Exiting without closing leaves the server waiting for
+    /// its silence timeout, while joins and leaves in that channel wait on a
+    /// member who is gone.
+    ///
+    /// The first close (window or app shutdown) is held back while the
+    /// disconnect runs, for at most two seconds, then allowed through.
+    /// </summary>
+    private static void LeaveOnQuit(
+        IClassicDesktopStyleApplicationLifetime desktop,
+        MainWindow mainWindow,
+        MainWindowViewModel viewModel)
+    {
+        var leaving = false;
+        var left = false;
+
+        async void Leave(Action finish)
+        {
+            if (leaving) return;
+            leaving = true;
+            try
+            {
+                await viewModel.DisconnectForQuitAsync().WaitAsync(TimeSpan.FromSeconds(2));
+            }
+            catch (Exception ex)
+            {
+                Console.WriteLine($"[App] Disconnect on quit: {ex.Message}");
+            }
+            left = true;
+            finish();
+        }
+
+        mainWindow.Closing += (_, e) =>
+        {
+            if (left || !viewModel.IsConnected) return;
+            e.Cancel = true;
+            Leave(mainWindow.Close);
+        };
+        desktop.ShutdownRequested += (_, e) =>
+        {
+            if (left || !viewModel.IsConnected) return;
+            e.Cancel = true;
+            Leave(() => desktop.Shutdown());
+        };
     }
 
     /// <summary>
