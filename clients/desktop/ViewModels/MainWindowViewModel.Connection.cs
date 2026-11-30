@@ -444,6 +444,18 @@ public partial class MainWindowViewModel
         BannerText = "";
     }
 
+    /// <summary>
+    /// Disconnect because the app is quitting: close the connection so the
+    /// server sees the user leave now, not after its silence timeout. No leave
+    /// sound and no reconnect.
+    /// </summary>
+    public async Task DisconnectForQuitAsync()
+    {
+        CancelReconnectInternal();
+        _rejoinChannelId = null;
+        await DisconnectInternalAsync();
+    }
+
     private async Task DisconnectInternalAsync()
     {
         await EndPushToTalkAsync();
