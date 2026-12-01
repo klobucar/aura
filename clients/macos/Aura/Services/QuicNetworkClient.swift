@@ -3400,6 +3400,37 @@ public class QuicNetworkClient {
         try? FileManager.default.removeItem(at: downloadsSessionDirectory())
     }
 
+    /// Removes decrypted downloads left by earlier runs. iOS rarely delivers
+    /// willTerminate, so the per-process cleanup above usually never runs
+    /// there; only one instance can exist, so every other PID's folder is
+    /// stale by definition.
+    nonisolated static func cleanupStaleDownloads() {
+        let root = downloadsSessionDirectory().deletingLastPathComponent()
+        let current = downloadsSessionDirectory().lastPathComponent
+        let entries = (try? FileManager.default.contentsOfDirectory(atPath: root.path)) ?? []
+        for entry in entries where entry != current {
+            try? FileManager.default.removeItem(at: root.appendingPathComponent(entry))
+        }
+    }
+
+    /// Call when the app returns to the foreground after iOS may have
+    /// suspended it. The socket is usually gone by then, but every timer was
+    /// frozen too, so nothing has noticed yet. Probe a live-looking
+    /// connection (a failed ping hands off to the reconnect path) and restart
+    /// reconnecting immediately if we were already down.
+    public func resumeAfterSuspension() {
+        guard !isIntentionalDisconnect, savedHost != nil else { return }
+        if isAuthenticated {
+            if let group = quicGroup, case .ready = group.state {
+                Task { await sendKeepalivePing() }
+            } else {
+                handleConnectionLoss()
+            }
+        } else if !isConnected {
+            retryConnectionNow()
+        }
+    }
+
     private static func saveDecryptedFile(_ data: Data, fileIdHex: String, fileName: String) throws -> URL {
         let dir = downloadsSessionDirectory()
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)

@@ -1,3 +1,4 @@
+#if os(macOS)
 import SwiftUI
 import AppKit
 
@@ -110,3 +111,4 @@ struct HotkeyRecorderButton: View {
         hotkey = nil
     }
 }
+#endif

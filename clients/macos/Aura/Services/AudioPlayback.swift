@@ -1,6 +1,8 @@
 import Foundation
 import AVFoundation
+#if os(macOS)
 import CoreAudio
+#endif
 import AudioToolbox
 import os
 
@@ -35,6 +37,11 @@ nonisolated final class AudioPlayback: VoiceOutput {
     private var playerNode: AVAudioPlayerNode?
     private var outputDeviceID: AudioDeviceID?
     private var configChangeObserver: NSObjectProtocol?
+    #if os(iOS)
+    /// Whether this playback holds the shared `AVAudioSession` (see
+    /// `AudioSessionManager.acquire`).
+    private var holdsAudioSession = false
+    #endif
     private let postsRestartNotification: Bool
     private let format: AVAudioFormat
 
@@ -56,6 +63,12 @@ nonisolated final class AudioPlayback: VoiceOutput {
         guard !isPlaying else { return }
 
         do {
+            #if os(iOS)
+            if !holdsAudioSession {
+                AudioSessionManager.acquire()
+                holdsAudioSession = true
+            }
+            #endif
             audioEngine = AVAudioEngine()
             guard let engine = audioEngine else { return }
 
@@ -65,6 +78,7 @@ nonisolated final class AudioPlayback: VoiceOutput {
             engine.attach(player)
             engine.connect(player, to: engine.mainMixerNode, format: format)
 
+            #if os(macOS)
             // Route per-app output device without mutating system-wide defaults.
             if let deviceID = outputDeviceID,
                deviceID != 0,
@@ -82,6 +96,7 @@ nonisolated final class AudioPlayback: VoiceOutput {
                     print("[AudioPlayback] Warning: failed to bind output device \(deviceID) (status \(status))")
                 }
             }
+            #endif
 
             // Apply the persisted master volume to the mixer output.
             engine.mainMixerNode.outputVolume = volume
@@ -109,6 +124,7 @@ nonisolated final class AudioPlayback: VoiceOutput {
 
         } catch {
             print("[AudioPlayback] Error starting: \(error)")
+            releaseAudioSession()
         }
     }
 
@@ -125,8 +141,19 @@ nonisolated final class AudioPlayback: VoiceOutput {
         audioEngine = nil
         playerNode = nil
         isPlaying = false
+        releaseAudioSession()
 
         print("[AudioPlayback] Stopped - \(framesPlayed) frames played")
+    }
+
+    /// Give back the iOS audio session hold taken in `start`, if any.
+    private func releaseAudioSession() {
+        #if os(iOS)
+        if holdsAudioSession {
+            holdsAudioSession = false
+            AudioSessionManager.release()
+        }
+        #endif
     }
 
     /// Route playback to a specific CoreAudio device without mutating system-wide defaults (`nil` = System Default).
@@ -141,6 +168,11 @@ nonisolated final class AudioPlayback: VoiceOutput {
     func restart() {
         guard isPlaying else { return }
         print("[AudioPlayback] Restarting playback for audio device/configuration change...")
+        #if os(iOS)
+        // Bridge the stop/start so the session isn't deactivated in between.
+        AudioSessionManager.acquire()
+        defer { AudioSessionManager.release() }
+        #endif
         stop()
         start()
     }

@@ -1,8 +1,12 @@
 import Foundation
 import Combine
-import CoreAudio
 import AVFoundation
 import os
+#if os(macOS)
+import CoreAudio
+#else
+typealias AudioDeviceID = UInt32
+#endif
 
 class AudioDeviceManager: ObservableObject {
     static let shared = AudioDeviceManager()
@@ -17,8 +21,10 @@ class AudioDeviceManager: ObservableObject {
     /// `nil` represents System Default (no explicit CoreAudio device binding).
     @Published var selectedInputDeviceID: AudioDeviceID?
 
+    #if os(macOS)
     private var lastSystemDefaultOutputID: AudioDeviceID?
     private var lastSystemDefaultInputID: AudioDeviceID?
+    #endif
 
     struct AudioDevice: Identifiable, Hashable {
         let id: AudioDeviceID
@@ -29,9 +35,13 @@ class AudioDeviceManager: ObservableObject {
     /// One instance for the app's lifetime (`shared`), so the CoreAudio
     /// listeners installed here are never removed.
     private init() {
+        #if os(macOS)
         loadDevices()
         installCoreAudioListeners()
+        #endif
     }
+
+    #if os(macOS)
 
     private func installCoreAudioListeners() {
         let systemObject = AudioObjectID(kAudioObjectSystemObject)
@@ -290,4 +300,9 @@ class AudioDeviceManager: ObservableObject {
         NotificationCenter.default.post(name: .audioInputDeviceChanged, object: deviceID)
         print("[AudioDeviceManager] Selected per-app input device: \(deviceID.map(String.init) ?? "System Default")")
     }
+    #else
+    func loadDevices() {}
+    func setOutputDevice(_ deviceID: AudioDeviceID?) {}
+    func setInputDevice(_ deviceID: AudioDeviceID?) {}
+    #endif
 }

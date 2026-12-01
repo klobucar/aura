@@ -12,6 +12,9 @@ struct ProfileView: View {
     @State private var isAnimating = false
     @State private var isSaving = false
     @State private var errorMessage: String?
+    #if os(iOS)
+    @State private var showingImagePicker = false
+    #endif
     
     init(client: QuicNetworkClient) {
         self.client = client
@@ -169,14 +172,27 @@ struct ProfileView: View {
             .padding(24)
             .background(VisualEffectBlur(auraMaterial: .header, blendingMode: .withinWindow))
         }
+        #if os(macOS)
         .frame(width: 400, height: 550)
+        #endif
         .auraGlass(material: .hudWindow)
+        #if os(iOS)
+        .fileImporter(isPresented: $showingImagePicker, allowedContentTypes: [.image]) { result in
+            if case .success(let url) = result {
+                let accessed = url.startAccessingSecurityScopedResource()
+                defer { if accessed { url.stopAccessingSecurityScopedResource() } }
+                if let data = try? Data(contentsOf: url) {
+                    applyAvatarImageData(data)
+                }
+            }
+        }
+        #endif
     }
     
     @ViewBuilder
     private var avatarView: some View {
-        if let image = NSImage(data: avatarData) {
-            Image(nsImage: image)
+        if let image = PlatformImage(data: avatarData) {
+            Image(platformImage: image)
                 .resizable()
                 .aspectRatio(contentMode: .fill)
                 .clipShape(Circle())
@@ -192,6 +208,7 @@ struct ProfileView: View {
     }
     
     private func selectImage() {
+        #if os(macOS)
         let panel = NSOpenPanel()
         panel.allowsMultipleSelection = false
         panel.canChooseDirectories = false
@@ -199,13 +216,20 @@ struct ProfileView: View {
         
         if panel.runModal() == .OK {
             if let url = panel.url, let data = try? Data(contentsOf: url) {
-                if let avatar = AvatarImage.encode(data) {
-                    self.avatarData = avatar
-                    self.errorMessage = nil
-                } else {
-                    self.errorMessage = "That file couldn't be read as an image."
-                }
+                applyAvatarImageData(data)
             }
+        }
+        #else
+        showingImagePicker = true
+        #endif
+    }
+
+    private func applyAvatarImageData(_ data: Data) {
+        if let avatar = AvatarImage.encode(data) {
+            self.avatarData = avatar
+            self.errorMessage = nil
+        } else {
+            self.errorMessage = "That file couldn't be read as an image."
         }
     }
 

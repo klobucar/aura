@@ -1,4 +1,8 @@
+#if os(macOS)
 import AppKit
+#elseif os(iOS)
+import UIKit
+#endif
 import UserNotifications
 
 /// How much chat traffic reaches Notification Center.
@@ -78,9 +82,24 @@ final class MessageNotifier {
     private var queued: [UNNotificationRequest] = []
     private var activationObserver: NSObjectProtocol?
 
+    private var isAppActive: Bool {
+        #if os(macOS)
+        return NSApp.isActive
+        #elseif os(iOS)
+        return UIApplication.shared.applicationState == .active
+        #else
+        return false
+        #endif
+    }
+
     private init() {
+        #if os(macOS)
+        let activeNotification = NSApplication.didBecomeActiveNotification
+        #elseif os(iOS)
+        let activeNotification = UIApplication.didBecomeActiveNotification
+        #endif
         activationObserver = NotificationCenter.default.addObserver(
-            forName: NSApplication.didBecomeActiveNotification,
+            forName: activeNotification,
             object: nil,
             queue: .main
         ) { [weak self] _ in
@@ -90,11 +109,15 @@ final class MessageNotifier {
 
     /// A chat message from someone else.
     func didReceive(sender: String, channel: String, text: String, isMention: Bool) {
-        guard !NSApp.isActive else { return }
+        guard !isAppActive else { return }
 
         if isMention && NotificationPrefs.countsBadge() {
             unseenMentions += 1
+            #if os(macOS)
             NSApp.dockTile.badgeLabel = "\(unseenMentions)"
+            #elseif os(iOS)
+            UNUserNotificationCenter.current().setBadgeCount(unseenMentions)
+            #endif
         }
 
         guard NotificationPrefs.shouldNotify(level: NotificationPrefs.level(), isMention: isMention) else { return }
@@ -110,7 +133,7 @@ final class MessageNotifier {
 
     /// Someone joined or disconnected. Off unless the user asked for these.
     func presenceChanged(_ text: String, identifier: String) {
-        guard !NSApp.isActive, NotificationPrefs.joinLeaveBanners() else { return }
+        guard !isAppActive, NotificationPrefs.joinLeaveBanners() else { return }
         let content = UNMutableNotificationContent()
         content.title = "Aura"
         content.body = text
@@ -120,7 +143,11 @@ final class MessageNotifier {
 
     func clearBadge() {
         unseenMentions = 0
+        #if os(macOS)
         NSApp.dockTile.badgeLabel = nil
+        #elseif os(iOS)
+        UNUserNotificationCenter.current().setBadgeCount(0)
+        #endif
     }
 
     // MARK: Delivery

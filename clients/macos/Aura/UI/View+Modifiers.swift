@@ -6,6 +6,7 @@ enum AuraMaterial {
     case hudWindow, ultraThin, thin, regular, thick
     case sidebar, header, popover
     
+    #if os(macOS)
     var nsValue: NSVisualEffectView.Material {
         switch self {
         case .hudWindow: return .popover // Popover is adaptive (light/dark), hudWindow is always dark
@@ -18,6 +19,17 @@ enum AuraMaterial {
         case .popover: return .popover
         }
     }
+    #else
+    var swiftUIMaterial: Material {
+        switch self {
+        case .hudWindow, .popover: return .regularMaterial
+        case .ultraThin: return .ultraThinMaterial
+        case .thin: return .thinMaterial
+        case .regular, .sidebar, .header: return .regularMaterial
+        case .thick: return .thickMaterial
+        }
+    }
+    #endif
 }
 
 // MARK: - Glass Modifier
@@ -214,12 +226,21 @@ extension View {
     /// Uses system .glassEffect() when available, falls back to auraGlass().
     @ViewBuilder
     func liquidGlass(cornerRadius: CGFloat = AuraTheme.Layout.liquidGlassCornerRadius) -> some View {
+        #if os(macOS)
         if #available(macOS 26, *) {
             self
                 .glassEffect(.regular.interactive(), in: .rect(cornerRadius: cornerRadius))
         } else {
             self.auraGlass(cornerRadius: cornerRadius, material: .hudWindow)
         }
+        #else
+        if #available(iOS 26, *) {
+            self
+                .glassEffect(.regular.interactive(), in: .rect(cornerRadius: cornerRadius))
+        } else {
+            self.auraGlass(cornerRadius: cornerRadius, material: .hudWindow)
+        }
+        #endif
     }
     
     /// Standardized section container for Settings and Profile views.
@@ -304,6 +325,7 @@ extension ButtonStyle where Self == AuraGlassButtonStyle {
 
 // MARK: - VisualEffectBlur Helper
 
+#if os(macOS)
 struct VisualEffectBlur: NSViewRepresentable {
     var material: NSVisualEffectView.Material
     var blendingMode: NSVisualEffectView.BlendingMode
@@ -335,3 +357,21 @@ struct VisualEffectBlur: NSViewRepresentable {
         nsView.blendingMode = blendingMode
     }
 }
+#else
+struct VisualEffectBlur: View {
+    enum BlendingMode {
+        case withinWindow
+        case behindWindow
+    }
+
+    private let material: Material
+
+    init(auraMaterial: AuraMaterial, blendingMode: BlendingMode = .withinWindow) {
+        self.material = auraMaterial.swiftUIMaterial
+    }
+
+    var body: some View {
+        Rectangle().fill(material)
+    }
+}
+#endif

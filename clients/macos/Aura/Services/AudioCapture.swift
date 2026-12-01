@@ -1,7 +1,9 @@
 import Foundation
 import Combine
 import AVFoundation
+#if os(macOS)
 import CoreAudio
+#endif
 import AudioToolbox
 import os
 import Synchronization
@@ -32,6 +34,11 @@ public class AudioCapture: ObservableObject {
     private var inputNode: AVAudioInputNode?
     private var activeHandler: (@Sendable ([Float]) -> Void)?
     private var boundDeviceID: AudioDeviceID?
+    #if os(iOS)
+    /// Whether this capture holds the shared `AVAudioSession` (see
+    /// `AudioSessionManager.acquire`).
+    private var holdsAudioSession = false
+    #endif
     private var boundSampleRate: Double = 0
     private var boundChannelCount: AVAudioChannelCount = 0
     private var pendingRestartTask: Task<Void, Never>?
@@ -85,12 +92,19 @@ public class AudioCapture: ObservableObject {
         frameHandler.withLock { $0 = handler }
         
         do {
+            #if os(iOS)
+            if !holdsAudioSession {
+                AudioSessionManager.acquire()
+                holdsAudioSession = true
+            }
+            #endif
             audioEngine = AVAudioEngine()
             guard let engine = audioEngine else { return }
             
             inputNode = engine.inputNode
             guard let input = inputNode else { return }
 
+            #if os(macOS)
             // Route per-app input device without mutating system-wide defaults.
             let selectedID = AudioDeviceManager.shared.selectedInputDeviceID
             if let selectedID,
@@ -110,6 +124,7 @@ public class AudioCapture: ObservableObject {
                 }
             }
             boundDeviceID = selectedID
+            #endif
 
             // Get the input node's native format
             let inputFormat = input.inputFormat(forBus: 0)
@@ -201,6 +216,7 @@ public class AudioCapture: ObservableObject {
         } catch {
             errorMessage = "Failed to start audio capture: \(error.localizedDescription)"
             print("[AudioCapture] Error: \(error)")
+            releaseAudioSession()
         }
     }
     
@@ -227,7 +243,18 @@ public class AudioCapture: ObservableObject {
         audioEngine = nil
         inputNode = nil
         isRunning = false
+        releaseAudioSession()
         print("[AudioCapture] Stopped - \(packetsSent) packets sent")
+    }
+
+    /// Give back the iOS audio session hold taken in `start`, if any.
+    private func releaseAudioSession() {
+        #if os(iOS)
+        if holdsAudioSession {
+            holdsAudioSession = false
+            AudioSessionManager.release()
+        }
+        #endif
     }
 
     private func scheduleRestartForHardwareChange() {
@@ -254,6 +281,11 @@ public class AudioCapture: ObservableObject {
             }
         }
         print("[AudioCapture] Hardware configuration changed; restarting capture...")
+        #if os(iOS)
+        // Bridge the stop/start so the session isn't deactivated in between.
+        AudioSessionManager.acquire()
+        defer { AudioSessionManager.release() }
+        #endif
         stopEngine()
         start(handler: handler)
     }

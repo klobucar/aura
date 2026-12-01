@@ -92,8 +92,8 @@ struct VoiceAvatar: View {
 
     var body: some View {
         ZStack {
-            if let data = participant?.avatarData, let image = NSImage(data: data) {
-                Image(nsImage: image)
+            if let data = participant?.avatarData, let image = PlatformImage(data: data) {
+                Image(platformImage: image)
                     .resizable()
                     .aspectRatio(contentMode: .fill)
                     .frame(width: size, height: size)

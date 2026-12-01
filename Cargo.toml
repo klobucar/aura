@@ -23,3 +23,8 @@ lto = false
 
 [profile.dev]
 lto = false
+
+# Skip debug info for third-party crates in dev builds; our own crates keep it.
+# Shrinks target/ substantially and speeds up linking.
+[profile.dev.package."*"]
+debug = false

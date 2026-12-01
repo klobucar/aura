@@ -1,6 +1,9 @@
 import AuraCore
 import SwiftUI
+import UniformTypeIdentifiers
+#if os(macOS)
 import AppKit
+#endif
 
 // MARK: - Identity card
 
@@ -86,6 +89,10 @@ struct IdentityBackupForm: View {
     @State private var isEncrypting = false
     @State private var errorMessage: String?
     @State private var savedMessage: String?
+    #if os(iOS)
+    @State private var exportedBackupDocument: IdentityBackupDocument?
+    @State private var showingBackupExporter = false
+    #endif
 
     private var problem: String? {
         IdentityBackup.passphraseProblem(passphrase, repeated: repeated)
@@ -133,6 +140,25 @@ struct IdentityBackupForm: View {
             }
         }
         .onChange(of: passphrase) { _, _ in errorMessage = nil }
+        #if os(iOS)
+        .fileExporter(
+            isPresented: $showingBackupExporter,
+            document: exportedBackupDocument,
+            contentType: IdentityBackup.contentType,
+            defaultFilename: IdentityBackup.suggestedFileName(displayName: displayName)
+        ) { result in
+            exportedBackupDocument = nil
+            switch result {
+            case .success(let url):
+                passphrase = ""
+                repeated = ""
+                savedMessage = "Saved \(url.lastPathComponent)"
+                onSaved(Date())
+            case .failure(let error):
+                errorMessage = IdentityBackup.message(for: error)
+            }
+        }
+        #endif
     }
 
     private func save() {
@@ -143,6 +169,7 @@ struct IdentityBackupForm: View {
             return
         }
 
+        #if os(macOS)
         let panel = NSSavePanel()
         panel.title = "Save encrypted backup"
         panel.nameFieldStringValue = IdentityBackup.suggestedFileName(displayName: displayName)
@@ -166,8 +193,42 @@ struct IdentityBackupForm: View {
                 errorMessage = IdentityBackup.message(for: error)
             }
         }
+        #else
+        let passphrase = passphrase
+        isEncrypting = true
+        Task {
+            defer { isEncrypting = false }
+            do {
+                let backup = try await IdentityBackup.encrypt(
+                    secret: secret, displayName: displayName, passphrase: passphrase)
+                exportedBackupDocument = IdentityBackupDocument(data: backup)
+                showingBackupExporter = true
+            } catch {
+                errorMessage = IdentityBackup.message(for: error)
+            }
+        }
+        #endif
     }
 }
+
+#if os(iOS)
+private struct IdentityBackupDocument: FileDocument {
+    static var readableContentTypes: [UTType] { [IdentityBackup.contentType] }
+    var data: Data
+
+    init(data: Data) {
+        self.data = data
+    }
+
+    init(configuration: ReadConfiguration) throws {
+        self.data = configuration.file.regularFileContents ?? Data()
+    }
+
+    func fileWrapper(configuration: WriteConfiguration) throws -> FileWrapper {
+        FileWrapper(regularFileWithContents: data)
+    }
+}
+#endif
 
 // MARK: - Restore
 
@@ -367,6 +428,7 @@ struct RestoreBackupSheet: View {
     }
 }
 
+#if os(macOS)
 /// NSOpenPanel for a `.aura-identity` file. Nil if cancelled; throws if the
 /// file can't be read.
 @MainActor
@@ -379,6 +441,7 @@ func pickIdentityBackup() throws -> PendingBackup? {
     guard panel.runModal() == .OK, let url = panel.url else { return nil }
     return PendingBackup(fileName: url.lastPathComponent, data: try Data(contentsOf: url))
 }
+#endif
 
 // MARK: - Leave server
 
