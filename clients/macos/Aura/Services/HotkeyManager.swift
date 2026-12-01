@@ -1,7 +1,9 @@
 import Foundation
 import Combine
+#if os(macOS)
 import Carbon
 import AppKit
+#endif
 
 class HotkeyManager: ObservableObject {
     static let shared = HotkeyManager()
@@ -10,15 +12,20 @@ class HotkeyManager: ObservableObject {
     /// are considered when matching or persisting a PTT hotkey. Anything
     /// else (function-key bit, device type, caps lock state, numeric pad)
     /// gets masked out so stored hotkeys are comparable byte-for-byte.
+    #if os(macOS)
     static let relevantModifierMask: UInt32 =
         UInt32(CGEventFlags.maskCommand.rawValue) |
         UInt32(CGEventFlags.maskShift.rawValue) |
         UInt32(CGEventFlags.maskAlternate.rawValue) |
         UInt32(CGEventFlags.maskControl.rawValue)
+    #else
+    static let relevantModifierMask: UInt32 = 0
+    #endif
 
     @Published private(set) var isPTTActive = false
     @Published private(set) var hasAccessibilityPermission = false
 
+    #if os(macOS)
     private var eventTap: CFMachPort?
     private var runLoopSource: CFRunLoopSource?
     private var currentHotkey: AudioSettings.Hotkey?
@@ -202,4 +209,13 @@ class HotkeyManager: ObservableObject {
         }
         return true
     }
+    #else
+    private init() {}
+
+    func checkAccessibilityPermission() {}
+    func requestAccessibilityPermission() {}
+    func registerHotkey(_ hotkey: AudioSettings.Hotkey) {}
+    func unregisterHotkey() {}
+    func validateHotkey(_ hotkey: AudioSettings.Hotkey) -> Bool { false }
+    #endif
 }

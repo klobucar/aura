@@ -7,6 +7,9 @@ import AuraCore
 import SwiftUI
 import Combine
 import UniformTypeIdentifiers
+#if os(iOS)
+import QuickLook
+#endif
 
 struct ContentView: View {
     @State private var isConnected = false
@@ -15,7 +18,37 @@ struct ContentView: View {
     @StateObject private var audioCapture = AudioCapture()
     @StateObject private var tts = TtsManager.shared
     @StateObject private var audioSettings = AudioSettings()
+    #if os(macOS)
     @StateObject private var hotkeyManager = HotkeyManager.shared
+    #else
+    @State private var isTouchPTTHeld = false
+    /// True only while a finger is on the Hold to Talk button; SwiftUI resets
+    /// it when the touch lifts or is cancelled.
+    @GestureState private var isTouchPTTPressing = false
+    @State private var showingAttachmentImporter = false
+    @State private var exportAttachmentDocument: AttachmentExportDocument?
+    @State private var exportAttachmentFilename = ""
+    @State private var showingAttachmentExporter = false
+    @State private var compactTab: CompactTab = .chat
+    /// Attachment shown in the Quick Look preview; nil when closed.
+    @State private var quickLookURL: URL?
+    @Environment(\.scenePhase) private var scenePhase
+
+    /// Where picked attachments are copied before sending, so the copy
+    /// outlives the picker's security-scoped access. Cleared at launch
+    /// (see `AuraApp.init`), since an upload may still be reading it.
+    static let outgoingAttachmentsDirectory = FileManager.default.temporaryDirectory
+        .appendingPathComponent("AuraOutgoing", isDirectory: true)
+    #endif
+
+    #if os(macOS)
+    private static let willTerminateNotification = NSApplication.willTerminateNotification
+    #else
+    // Rarely delivered on iOS (a suspended app is killed without it), but
+    // when it is, leaving at once still beats the server's silence timeout.
+    private static let willTerminateNotification = UIApplication.willTerminateNotification
+    #endif
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @State private var isMicEnabled = false
     @State private var isDeafened = false
     @State private var showingSettings = false
@@ -132,6 +165,19 @@ struct ContentView: View {
         // aura:// invite links. Preferring every event keeps an open window
         // handling the link instead of SwiftUI opening a second one.
         .onOpenURL(perform: handleOpenURL)
+        #if os(iOS)
+        // iOS suspends the app in the background unless a call keeps audio
+        // running, and the connection dies without anything noticing.
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active {
+                client?.resumeAfterSuspension()
+            } else {
+                // Never keep transmitting from a button the user can't see.
+                stopTouchPTT()
+            }
+        }
+        .quickLookPreview($quickLookURL)
+        #endif
         .handlesExternalEvents(preferring: ["*"], allowing: ["*"])
         // Quitting closes the connection, so the server sees the user leave at
         // once: everyone else sees it, and a channel's encryption group (if we
@@ -139,7 +185,7 @@ struct ContentView: View {
         // the server waiting for its silence timeout. Network.framework sends
         // the close on its own queue; the short pause lets it go out before
         // the process ends.
-        .onReceive(NotificationCenter.default.publisher(for: NSApplication.willTerminateNotification)) { _ in
+        .onReceive(NotificationCenter.default.publisher(for: Self.willTerminateNotification)) { _ in
             guard client != nil else { return }
             disconnect()
             Thread.sleep(forTimeInterval: 0.2)
@@ -221,49 +267,66 @@ struct ContentView: View {
                     self.isConnected = true
                 }
             }
+            #if os(macOS)
             .frame(width: 460, height: 680)
+            #else
+            .frame(maxWidth: 460)
+            .padding()
+            #endif
             .modifier(AuraTheme.Shadows.deep())
         }
+        #if os(macOS)
         .frame(minWidth: 600, minHeight: 750)
+        #endif
     }
 
     // MARK: - Connected View
+
+    #if os(iOS)
+    private enum CompactTab: Hashable {
+        case channels
+        case chat
+        case voice
+    }
+    #endif
 
     @ViewBuilder
     private func connectedView(client: QuicNetworkClient, identity: UserIdentity) -> some View {
         let currentId = currentChannelId(for: client)
 
-        NavigationSplitView {
-            RosterSidebar(
-                client: client,
-                identity: identity,
-                rosterTrust: rosterTrust,
-                currentChannelId: currentId,
-                isMicEnabled: isMicEnabled,
-                isDeafened: isDeafened,
-                actions: rosterActions(client: client)
-            )
-            .frame(width: AuraTheme.Layout.rosterWidth)
-            .background(VisualEffectBlur(auraMaterial: .sidebar, blendingMode: .withinWindow).opacity(0.8))
-            .navigationSplitViewColumnWidth(AuraTheme.Layout.rosterWidth)
-            .onAppear {
-                autoJoinLobbyIfNeeded(client: client)
+        Group {
+            #if os(iOS)
+            if horizontalSizeClass == .compact {
+                TabView(selection: $compactTab) {
+                    RosterSidebar(
+                        client: client,
+                        identity: identity,
+                        rosterTrust: rosterTrust,
+                        currentChannelId: currentId,
+                        isMicEnabled: isMicEnabled,
+                        isDeafened: isDeafened,
+                        actions: compactRosterActions(client: client)
+                    )
+                    .tabItem { Label("Channels", systemImage: "list.bullet") }
+                    .tag(CompactTab.channels)
+
+                    chatColumn(client: client)
+                        .tabItem { Label("Chat", systemImage: "bubble.left.and.bubble.right") }
+                        .tag(CompactTab.chat)
+
+                    voiceRail(client: client, identity: identity)
+                        .tabItem { Label("Voice", systemImage: "waveform") }
+                        .tag(CompactTab.voice)
+                }
+                .onAppear { autoJoinLobbyIfNeeded(client: client) }
+                .onChange(of: client.channels) { _, _ in autoJoinLobbyIfNeeded(client: client) }
+                .onChange(of: client.isConnected) { _, _ in autoJoinLobbyIfNeeded(client: client) }
+            } else {
+                regularConnectedSplitView(client: client, identity: identity, currentId: currentId)
             }
-            // The channel list is empty until the ServerState snapshot lands
-            // after auth, which is usually *after* this view first appears — so
-            // onAppear alone would find no lobby to join and never fire again,
-            // leaving currentChannelId nil. Nothing looks wrong (the header
-            // falls back to the first channel) but chat is filtered on
-            // currentChannelId, so every message silently vanishes. Re-check
-            // whenever the roster arrives.
-            .onChange(of: client.channels) { _, _ in
-                autoJoinLobbyIfNeeded(client: client)
-            }
-            .onChange(of: client.isConnected) { _, _ in
-                autoJoinLobbyIfNeeded(client: client)
-            }
-        } detail: {
-            channelColumns(client: client, identity: identity)
+            #else
+            regularConnectedSplitView(client: client, identity: identity, currentId: currentId)
+            #endif
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background {
@@ -344,7 +407,86 @@ struct ContentView: View {
         .sheet(isPresented: $trustSheet.isPresented) {
             TrustSheetView(model: trustSheet)
         }
+        #if os(iOS)
+        .fileImporter(isPresented: $showingAttachmentImporter, allowedContentTypes: [.item]) { result in
+            if case .success(let url) = result {
+                let accessed = url.startAccessingSecurityScopedResource()
+                defer { if accessed { url.stopAccessingSecurityScopedResource() } }
+                if let attrs = try? FileManager.default.attributesOfItem(atPath: url.path),
+                   let size = attrs[.size] as? UInt64,
+                   size > maxFilePlaintextSize() {
+                    client.systemEvents.append(
+                        SystemEvent(content: "File \"\(url.lastPathComponent)\" exceeds the 25 MiB limit", channelId: "0")
+                    )
+                    return
+                }
+                let copyURL = Self.outgoingAttachmentsDirectory
+                    .appendingPathComponent(UUID().uuidString)
+                    .appendingPathComponent(url.lastPathComponent)
+                try? FileManager.default.createDirectory(at: copyURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+                if (try? FileManager.default.copyItem(at: url, to: copyURL)) != nil {
+                    pendingAttachmentURL = copyURL
+                }
+            }
+        }
+        .fileExporter(
+            isPresented: $showingAttachmentExporter,
+            document: exportAttachmentDocument,
+            contentType: .data,
+            defaultFilename: exportAttachmentFilename
+        ) { _ in
+            exportAttachmentDocument = nil
+        }
+        #endif
     }
+
+    @ViewBuilder
+    private func regularConnectedSplitView(client: QuicNetworkClient, identity: UserIdentity, currentId: String) -> some View {
+        NavigationSplitView {
+            RosterSidebar(
+                client: client,
+                identity: identity,
+                rosterTrust: rosterTrust,
+                currentChannelId: currentId,
+                isMicEnabled: isMicEnabled,
+                isDeafened: isDeafened,
+                actions: rosterActions(client: client)
+            )
+            .frame(width: AuraTheme.Layout.rosterWidth)
+            .background(VisualEffectBlur(auraMaterial: .sidebar, blendingMode: .withinWindow).opacity(0.8))
+            .navigationSplitViewColumnWidth(AuraTheme.Layout.rosterWidth)
+            .onAppear {
+                autoJoinLobbyIfNeeded(client: client)
+            }
+            // The channel list is empty until the ServerState snapshot lands
+            // after auth, which is usually *after* this view first appears — so
+            // onAppear alone would find no lobby to join and never fire again,
+            // leaving currentChannelId nil. Nothing looks wrong (the header
+            // falls back to the first channel) but chat is filtered on
+            // currentChannelId, so every message silently vanishes. Re-check
+            // whenever the roster arrives.
+            .onChange(of: client.channels) { _, _ in
+                autoJoinLobbyIfNeeded(client: client)
+            }
+            .onChange(of: client.isConnected) { _, _ in
+                autoJoinLobbyIfNeeded(client: client)
+            }
+        } detail: {
+            channelColumns(client: client, identity: identity)
+        }
+    }
+
+    #if os(iOS)
+    private func compactRosterActions(client: QuicNetworkClient) -> RosterActions {
+        var actions = rosterActions(client: client)
+        let originalSelect = actions.selectChannel
+        actions.selectChannel = { channelId in
+            originalSelect(channelId)
+            compactTab = .chat
+        }
+        return actions
+    }
+    #endif
 
     private func rosterActions(client: QuicNetworkClient) -> RosterActions {
         RosterActions(
@@ -586,10 +728,70 @@ struct ContentView: View {
             // not carry the previous room's history over.
             talkStore.reset()
         }
+        #if os(macOS)
         .onChange(of: hotkeyManager.isPTTActive) { _, isActive in
             pttHeldSince = isActive ? Date() : nil
         }
+        #else
+        .safeAreaInset(edge: .bottom) {
+            if audioSettings.transmissionMode == .pushToTalk && isMicEnabled {
+                holdToTalkButton(client: client)
+                    .padding(.horizontal, AuraTheme.Spacing.s16)
+                    .padding(.bottom, AuraTheme.Spacing.s8)
+            }
+        }
+        #endif
     }
+
+    #if os(iOS)
+    private func holdToTalkButton(client: QuicNetworkClient) -> some View {
+        HStack(spacing: AuraTheme.Spacing.s8) {
+            Image(systemName: isTouchPTTHeld ? "mic.fill" : "mic")
+            Text(isTouchPTTHeld ? "Transmitting…" : "Hold to Talk")
+                .font(AuraTheme.Typography.ui(AuraTheme.Typography.t13, weight: .semibold))
+        }
+        .foregroundStyle(.white)
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 12)
+        .background(
+            Capsule()
+                .fill(isTouchPTTHeld ? AuraTheme.Colors.accent : AuraTheme.Colors.primary)
+        )
+        // Track the press with @GestureState, not onChanged/onEnded: onEnded
+        // never runs when the system cancels the touch (an incoming call, a
+        // Control Center swipe, the view going away), which would leave the
+        // mic transmitting. GestureState resets on cancel as well as on lift.
+        .gesture(
+            DragGesture(minimumDistance: 0)
+                .updating($isTouchPTTPressing) { _, pressing, _ in pressing = true }
+        )
+        .onChange(of: isTouchPTTPressing) { _, pressing in
+            if pressing {
+                startTouchPTT(client: client)
+            } else {
+                stopTouchPTT()
+            }
+        }
+        .onDisappear { stopTouchPTT() }
+    }
+
+    private func startTouchPTT(client: QuicNetworkClient) {
+        guard !isTouchPTTHeld else { return }
+        isTouchPTTHeld = true
+        pttHeldSince = Date()
+        audioCapture.start { pcmData in
+            client.sendAudioFrame(pcmData)
+        }
+    }
+
+    private func stopTouchPTT() {
+        guard isTouchPTTHeld else { return }
+        isTouchPTTHeld = false
+        pttHeldSince = nil
+        audioCapture.stop()
+        client?.clearLocalSpeaking()
+    }
+    #endif
 
     /// Everything the voice surface needs, gathered in one place.
     private func voiceContext(client: QuicNetworkClient, identity: UserIdentity) -> VoiceRailContext {
@@ -626,9 +828,17 @@ struct ContentView: View {
         }
 
         let isPTT = audioSettings.transmissionMode == .pushToTalk
+        #if os(macOS)
         let transmissionLabel = isPTT
             ? (audioSettings.pttHotkey?.displayString ?? "unset")
             : audioSettings.transmissionMode.displayName.lowercased()
+        let isPTTHeld = hotkeyManager.isPTTActive
+        #else
+        let transmissionLabel = isPTT
+            ? "hold to talk"
+            : audioSettings.transmissionMode.displayName.lowercased()
+        let isPTTHeld = isTouchPTTHeld
+        #endif
 
         return VoiceRailContext(
             participants: participants,
@@ -636,7 +846,7 @@ struct ContentView: View {
             isReconnecting: !client.isConnected,
             isMicEnabled: isMicEnabled,
             isDeafened: isDeafened,
-            isPTTHeld: hotkeyManager.isPTTActive,
+            isPTTHeld: isPTTHeld,
             pttHeldSince: pttHeldSince,
             transmissionLabel: transmissionLabel,
             isPushToTalk: isPTT
@@ -858,7 +1068,13 @@ struct ContentView: View {
                                         withAnimation { scrollProxy.scrollTo(id, anchor: .center) }
                                     },
                                     onOpenAttachment: { url in
-                                        NSWorkspace.shared.open(url)
+                                        #if os(iOS)
+                                        // UIApplication.open can't open a file
+                                        // in our sandbox; preview it in-app.
+                                        quickLookURL = url
+                                        #else
+                                        PlatformURLOpener.open(url)
+                                        #endif
                                     },
                                     onSaveAttachment: { sourceURL, suggestedName in
                                         saveAttachment(from: sourceURL, suggestedName: suggestedName)
@@ -1115,6 +1331,7 @@ struct ContentView: View {
 
         switch audioSettings.transmissionMode {
         case .pushToTalk:
+            #if os(macOS)
             // PTT is handled by hotkey subscription, this just toggles the subscription
             if pttCancellable != nil {
                 // Disable PTT
@@ -1158,6 +1375,19 @@ struct ContentView: View {
                 client.isMuted = false
                 Task { await client.updateStatus(isMuted: false, isDeafened: isDeafened) }
             }
+            #else
+            if isMicEnabled {
+                isTouchPTTHeld = false
+                pttHeldSince = nil
+                audioCapture.stop()
+                client.clearLocalSpeaking()
+                isMicEnabled = false
+            } else {
+                isMicEnabled = true
+            }
+            client.isMuted = !isMicEnabled
+            Task { await client.updateStatus(isMuted: !isMicEnabled, isDeafened: isDeafened) }
+            #endif
 
         case .alwaysOn:
             // Always transmit when enabled
@@ -1224,6 +1454,10 @@ struct ContentView: View {
         identity = nil
         isConnected = false
         isMicEnabled = false
+        #if os(iOS)
+        isTouchPTTHeld = false
+        pttHeldSince = nil
+        #endif
         messageText = ""
         replyingTo = nil
         failedMessageIds = []
@@ -1298,6 +1532,7 @@ struct ContentView: View {
     }
 
     private func pickAttachment(client: QuicNetworkClient) {
+        #if os(macOS)
         let panel = NSOpenPanel()
         panel.canChooseFiles = true
         panel.canChooseDirectories = false
@@ -1314,9 +1549,13 @@ struct ContentView: View {
             return
         }
         pendingAttachmentURL = url
+        #else
+        showingAttachmentImporter = true
+        #endif
     }
 
     private func saveAttachment(from sourceURL: URL, suggestedName: String) {
+        #if os(macOS)
         let panel = NSSavePanel()
         panel.nameFieldStringValue = suggestedName
         guard panel.runModal() == .OK, let destURL = panel.url else { return }
@@ -1328,6 +1567,13 @@ struct ContentView: View {
         } catch {
             print("[ContentView] Failed to save attachment: \(error)")
         }
+        #else
+        if let data = try? Data(contentsOf: sourceURL) {
+            exportAttachmentDocument = AttachmentExportDocument(data: data)
+            exportAttachmentFilename = suggestedName
+            showingAttachmentExporter = true
+        }
+        #endif
     }
 
     private func sendMessage(client: QuicNetworkClient) {
@@ -1594,16 +1840,37 @@ struct EmojiPickerButton: View {
                     .buttonStyle(.plain)
                 }
             }
+            #if os(macOS)
             Button("More…") {
                 showingPicker = false
                 fieldFocused = true
                 DispatchQueue.main.async { NSApp.orderFrontCharacterPalette(nil) }
             }
             .buttonStyle(.link)
+            #endif
         }
         .padding(12)
     }
 }
+
+#if os(iOS)
+private struct AttachmentExportDocument: FileDocument {
+    static var readableContentTypes: [UTType] { [.data] }
+    var data: Data
+
+    init(data: Data) {
+        self.data = data
+    }
+
+    init(configuration: ReadConfiguration) throws {
+        self.data = configuration.file.regularFileContents ?? Data()
+    }
+
+    func fileWrapper(configuration: WriteConfiguration) throws -> FileWrapper {
+        FileWrapper(regularFileWithContents: data)
+    }
+}
+#endif
 
 // MARK: - Chat Message Model
 

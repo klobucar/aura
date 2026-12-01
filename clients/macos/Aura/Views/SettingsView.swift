@@ -1,7 +1,10 @@
 import AuraCore
 import SwiftUI
 import AVFoundation
+import UniformTypeIdentifiers
+#if os(macOS)
 import CoreAudio
+#endif
 
 struct SettingsView: View {
     @Environment(\.dismiss) private var dismiss
@@ -16,8 +19,12 @@ struct SettingsView: View {
     /// Whether the client is currently connected to a voice channel.
     var isInVoiceCall: Bool = false
     @StateObject private var appSettings = AppSettings.shared
+    #if os(macOS)
     @StateObject private var hotkeyManager = HotkeyManager.shared
     @ObservedObject private var deviceManager = AudioDeviceManager.shared
+    #else
+    @State private var showingRestoreImporter = false
+    #endif
     @StateObject private var loopback = MicLoopbackController()
     
     // Audio Quality Settings
@@ -82,6 +89,7 @@ struct SettingsView: View {
 
                     // Audio Devices Section
                     VStack(alignment: .leading, spacing: 16) {
+                        #if os(macOS)
                         devicePicker(
                             title: "Input Device",
                             subtitle: "Select your microphone",
@@ -101,6 +109,20 @@ struct SettingsView: View {
                             ),
                             devices: deviceManager.availableOutputDevices
                         )
+                        #else
+                        HStack {
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text("Audio Route")
+                                    .font(.system(size: 14, weight: .medium))
+                                Text("Choose speaker, receiver, or Bluetooth")
+                                    .font(.system(size: 12))
+                                    .foregroundStyle(.secondary)
+                            }
+                            Spacer()
+                            AudioRoutePickerView()
+                                .frame(width: 44, height: 32)
+                        }
+                        #endif
 
                         Divider().opacity(0.1)
 
@@ -108,9 +130,14 @@ struct SettingsView: View {
                             Toggle(isOn: Binding(
                                 get: { loopback.isTesting },
                                 set: { enabled in
+                                    #if os(macOS)
+                                    let outputID = deviceManager.selectedOutputDeviceID
+                                    #else
+                                    let outputID: UInt32? = nil
+                                    #endif
                                     loopback.setTesting(
                                         enabled,
-                                        outputDeviceID: deviceManager.selectedOutputDeviceID,
+                                        outputDeviceID: outputID,
                                         volume: Float(masterVolume)
                                     )
                                 }
@@ -373,9 +400,27 @@ struct SettingsView: View {
             }
             .padding(24)
         }
+        #if os(macOS)
         .frame(width: 550, height: 750)
+        #endif
         .auraGlass(material: .hudWindow)
         .onDisappear { loopback.stop() }
+        #if os(iOS)
+        .fileImporter(isPresented: $showingRestoreImporter, allowedContentTypes: [IdentityBackup.contentType]) { result in
+            switch result {
+            case .success(let url):
+                let accessed = url.startAccessingSecurityScopedResource()
+                defer { if accessed { url.stopAccessingSecurityScopedResource() } }
+                do {
+                    pendingRestore = PendingBackup(fileName: url.lastPathComponent, data: try Data(contentsOf: url))
+                } catch {
+                    restoreError = "The file couldn't be read."
+                }
+            case .failure:
+                restoreError = "The file couldn't be read."
+            }
+        }
+        #endif
         .sheet(item: $pendingRestore) { backup in
             RestoreBackupSheet(
                 profileManager: profileManager,
@@ -476,11 +521,15 @@ struct SettingsView: View {
             )
 
             Button("Restore from backup…") {
+                #if os(macOS)
                 do {
                     pendingRestore = try pickIdentityBackup()
                 } catch {
                     restoreError = "The file couldn't be read."
                 }
+                #else
+                showingRestoreImporter = true
+                #endif
             }
             .buttonStyle(.bordered)
 
@@ -537,6 +586,7 @@ struct SettingsView: View {
             .auraGlassSection(title: title, icon: icon)
     }
     
+    #if os(macOS)
     private func devicePicker(title: String, subtitle: String, selection: Binding<AudioDeviceID?>, devices: [AudioDeviceManager.AudioDevice]) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             Text(title)
@@ -555,6 +605,7 @@ struct SettingsView: View {
             .controlSize(.large)
         }
     }
+    #endif
     
     private func themeRow(theme: AuraThemeType) -> some View {
         let isSelected = appSettings.theme == theme
@@ -623,6 +674,7 @@ struct SettingsView: View {
     }
     
     private var pttSettings: some View {
+        #if os(macOS)
         VStack(alignment: .leading, spacing: 12) {
             Text("PTT HOTKEY")
                 .font(.system(size: 10, weight: .bold))
@@ -651,6 +703,19 @@ struct SettingsView: View {
         .padding(12)
         .background(Color.black.opacity(0.1))
         .clipShape(.rect(cornerRadius: 10))
+        #else
+        VStack(alignment: .leading, spacing: 6) {
+            Text("PUSH-TO-TALK")
+                .font(.system(size: 10, weight: .bold))
+                .foregroundStyle(.secondary)
+            Text("Use the Hold-to-Talk button in the voice controls while connected to a channel.")
+                .font(.system(size: 12))
+                .foregroundStyle(.secondary)
+        }
+        .padding(12)
+        .background(Color.black.opacity(0.1))
+        .clipShape(.rect(cornerRadius: 10))
+        #endif
     }
     
     private var vadSettings: some View {

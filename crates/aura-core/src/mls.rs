@@ -61,8 +61,19 @@ pub const CIPHERSUITE: Ciphersuite =
 /// Leaf capabilities advertised in our KeyPackages and leaves: exactly
 /// [`CIPHERSUITE`], since that is the only suite we will join or admit.
 /// (OpenMLS's default list advertises classical suites we refuse.)
+///
+/// Credentials are listed explicitly: a leaf must advertise its own
+/// credential type, and since openmls 0.10 `None` means none rather than
+/// the old `[Basic]` default. Listing `Basic` keeps the capabilities
+/// byte-identical to what 0.9 sent.
 fn leaf_capabilities() -> Capabilities {
-    Capabilities::new(None, Some(&[CIPHERSUITE]), None, None, None)
+    Capabilities::new(
+        None,
+        Some(&[CIPHERSUITE]),
+        None,
+        None,
+        Some(&[CredentialType::Basic]),
+    )
 }
 
 /// Check that a leaf's `credential` is an Aura [`MemberCredential`] whose
@@ -294,7 +305,7 @@ impl MlsClient {
             .map_err(|e| MlsError::OpenMls(format!("Export secret error: {:?}", e)))?;
 
         let mut key = [0u8; DAVE_KEY_LEN];
-        key.copy_from_slice(&secret);
+        key.copy_from_slice(secret.as_slice());
 
         Ok((key, epoch))
     }

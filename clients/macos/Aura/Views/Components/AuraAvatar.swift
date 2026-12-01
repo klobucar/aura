@@ -15,8 +15,8 @@ struct AuraAvatar: View {
 
     var body: some View {
         Group {
-            if let data, !data.isEmpty, let image = NSImage(data: data) {
-                Image(nsImage: image)
+            if let data, !data.isEmpty, let image = PlatformImage(data: data) {
+                Image(platformImage: image)
                     .resizable()
                     .aspectRatio(contentMode: .fill)
             } else {

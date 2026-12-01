@@ -1,5 +1,13 @@
 import SwiftUI
+#if os(macOS)
 import AppKit
+private typealias NativeColor = NSColor
+private typealias NativeFont = NSFont
+#else
+import UIKit
+private typealias NativeColor = UIColor
+private typealias NativeFont = UIFont
+#endif
 
 struct AuraTheme {
     // MARK: - Dynamic Palette
@@ -11,28 +19,39 @@ struct AuraTheme {
     // MARK: - Colors
     
     struct Colors {
-        static var background: Color {
+        private static func dynamicColor(_ provider: @escaping (_ isDark: Bool) -> NativeColor) -> Color {
+            #if os(macOS)
             Color(nsColor: NSColor(name: nil) { appearance in
-                let dark = appearance.bestMatch(from: [NSAppearance.Name.darkAqua, NSAppearance.Name.aqua]) == NSAppearance.Name.darkAqua
-                switch (currentTheme, dark) {
-                case (.zenith, true): return NSColor(red: 0.04, green: 0.04, blue: 0.05, alpha: 1.0)
-                case (.zenith, false): return NSColor(red: 0.96, green: 0.96, blue: 0.98, alpha: 1.0)
-                case (.frost, true): return NSColor(red: 0.05, green: 0.07, blue: 0.1, alpha: 1.0)
-                case (.frost, false): return NSColor(red: 0.94, green: 0.97, blue: 1.0, alpha: 1.0)
-                case (.bloom, true): return NSColor(red: 0.12, green: 0.08, blue: 0.15, alpha: 1.0)
-                case (.bloom, false): return NSColor(red: 0.99, green: 0.96, blue: 0.98, alpha: 1.0)
-                }
+                let dark = appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+                return provider(dark)
             })
+            #else
+            Color(uiColor: UIColor { traitCollection in
+                provider(traitCollection.userInterfaceStyle == .dark)
+            })
+            #endif
+        }
+
+        static var background: Color {
+            dynamicColor { dark in
+                switch (currentTheme, dark) {
+                case (.zenith, true): return NativeColor(red: 0.04, green: 0.04, blue: 0.05, alpha: 1.0)
+                case (.zenith, false): return NativeColor(red: 0.96, green: 0.96, blue: 0.98, alpha: 1.0)
+                case (.frost, true): return NativeColor(red: 0.05, green: 0.07, blue: 0.1, alpha: 1.0)
+                case (.frost, false): return NativeColor(red: 0.94, green: 0.97, blue: 1.0, alpha: 1.0)
+                case (.bloom, true): return NativeColor(red: 0.12, green: 0.08, blue: 0.15, alpha: 1.0)
+                case (.bloom, false): return NativeColor(red: 0.99, green: 0.96, blue: 0.98, alpha: 1.0)
+                }
+            }
         }
         
         static var backgroundGradient: LinearGradient {
             LinearGradient(
                 colors: [
                     background,
-                    Color(nsColor: NSColor(name: nil) { appearance in
-                        let dark = appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
-                        return dark ? NSColor(white: 0.02, alpha: 1.0) : NSColor(red: 0.9, green: 0.92, blue: 0.98, alpha: 1.0)
-                    })
+                    dynamicColor { dark in
+                        dark ? NativeColor(white: 0.02, alpha: 1.0) : NativeColor(red: 0.9, green: 0.92, blue: 0.98, alpha: 1.0)
+                    }
                 ],
                 startPoint: .top,
                 endPoint: .bottom
@@ -40,64 +59,64 @@ struct AuraTheme {
         }
         
         static var sidebarBackground: Color {
+            #if os(macOS)
             Color(nsColor: .controlBackgroundColor).opacity(0.3)
+            #else
+            Color(uiColor: .secondarySystemBackground).opacity(0.3)
+            #endif
         }
         
         // Brand Colors
         static var primary: Color {
-            Color(nsColor: NSColor(name: nil) { appearance in
-                let dark = appearance.bestMatch(from: [NSAppearance.Name.darkAqua, NSAppearance.Name.aqua]) == NSAppearance.Name.darkAqua
+            dynamicColor { dark in
                 switch (currentTheme, dark) {
-                case (.zenith, true): return NSColor(red: 0.2, green: 0.63, blue: 1.0, alpha: 1.0)
-                case (.zenith, false): return NSColor(red: 0.1, green: 0.45, blue: 0.9, alpha: 1.0)
-                case (.frost, true): return NSColor(red: 0.0, green: 0.82, blue: 0.83, alpha: 1.0)
-                case (.frost, false): return NSColor(red: 0.0, green: 0.6, blue: 0.7, alpha: 1.0)
-                case (.bloom, true): return NSColor(red: 0.28, green: 0.2, blue: 0.83, alpha: 1.0)
-                case (.bloom, false): return NSColor(red: 0.4, green: 0.1, blue: 0.7, alpha: 1.0)
+                case (.zenith, true): return NativeColor(red: 0.2, green: 0.63, blue: 1.0, alpha: 1.0)
+                case (.zenith, false): return NativeColor(red: 0.1, green: 0.45, blue: 0.9, alpha: 1.0)
+                case (.frost, true): return NativeColor(red: 0.0, green: 0.82, blue: 0.83, alpha: 1.0)
+                case (.frost, false): return NativeColor(red: 0.0, green: 0.6, blue: 0.7, alpha: 1.0)
+                case (.bloom, true): return NativeColor(red: 0.28, green: 0.2, blue: 0.83, alpha: 1.0)
+                case (.bloom, false): return NativeColor(red: 0.4, green: 0.1, blue: 0.7, alpha: 1.0)
                 }
-            })
+            }
         }
         
         static var secondary: Color {
-            Color(nsColor: NSColor(name: nil) { appearance in
-                let dark = appearance.bestMatch(from: [NSAppearance.Name.darkAqua, NSAppearance.Name.aqua]) == NSAppearance.Name.darkAqua
+            dynamicColor { dark in
                 switch (currentTheme, dark) {
-                case (.zenith, true): return NSColor(red: 0.55, green: 0.33, blue: 1.0, alpha: 1.0)
-                case (.zenith, false): return NSColor(red: 0.4, green: 0.2, blue: 0.8, alpha: 1.0)
-                case (.frost, true): return NSColor(red: 0.18, green: 0.52, blue: 0.87, alpha: 1.0)
-                case (.frost, false): return NSColor(red: 0.1, green: 0.4, blue: 0.8, alpha: 1.0)
-                case (.bloom, true): return NSColor(red: 1.0, green: 0.52, blue: 0.63, alpha: 1.0)
-                case (.bloom, false): return NSColor(red: 0.9, green: 0.3, blue: 0.5, alpha: 1.0)
+                case (.zenith, true): return NativeColor(red: 0.55, green: 0.33, blue: 1.0, alpha: 1.0)
+                case (.zenith, false): return NativeColor(red: 0.4, green: 0.2, blue: 0.8, alpha: 1.0)
+                case (.frost, true): return NativeColor(red: 0.18, green: 0.52, blue: 0.87, alpha: 1.0)
+                case (.frost, false): return NativeColor(red: 0.1, green: 0.4, blue: 0.8, alpha: 1.0)
+                case (.bloom, true): return NativeColor(red: 1.0, green: 0.52, blue: 0.63, alpha: 1.0)
+                case (.bloom, false): return NativeColor(red: 0.9, green: 0.3, blue: 0.5, alpha: 1.0)
                 }
-            })
+            }
         }
         
         static var accent: Color {
-            Color(nsColor: NSColor(name: nil) { appearance in
-                let dark = appearance.bestMatch(from: [NSAppearance.Name.darkAqua, NSAppearance.Name.aqua]) == NSAppearance.Name.darkAqua
+            dynamicColor { dark in
                 switch (currentTheme, dark) {
-                case (.zenith, true): return NSColor(red: 0.0, green: 1.0, blue: 0.76, alpha: 1.0)
-                case (.zenith, false): return NSColor(red: 0.0, green: 0.7, blue: 0.5, alpha: 1.0)
-                case (.frost, true): return NSColor(red: 1.0, green: 0.62, blue: 0.26, alpha: 1.0)
-                case (.frost, false): return NSColor(red: 0.9, green: 0.5, blue: 0.1, alpha: 1.0)
-                case (.bloom, true): return NSColor(red: 0.33, green: 0.94, blue: 0.77, alpha: 1.0)
-                case (.bloom, false): return NSColor(red: 0.1, green: 0.6, blue: 0.4, alpha: 1.0)
+                case (.zenith, true): return NativeColor(red: 0.0, green: 1.0, blue: 0.76, alpha: 1.0)
+                case (.zenith, false): return NativeColor(red: 0.0, green: 0.7, blue: 0.5, alpha: 1.0)
+                case (.frost, true): return NativeColor(red: 1.0, green: 0.62, blue: 0.26, alpha: 1.0)
+                case (.frost, false): return NativeColor(red: 0.9, green: 0.5, blue: 0.1, alpha: 1.0)
+                case (.bloom, true): return NativeColor(red: 0.33, green: 0.94, blue: 0.77, alpha: 1.0)
+                case (.bloom, false): return NativeColor(red: 0.1, green: 0.6, blue: 0.4, alpha: 1.0)
                 }
-            })
+            }
         }
         
         static var lushIndigo: Color {
-            Color(nsColor: NSColor(name: nil) { appearance in
-                let dark = appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+            dynamicColor { dark in
                 switch (currentTheme, dark) {
-                case (.zenith, true): return NSColor(red: 0.1, green: 0.3, blue: 1.0, alpha: 1.0)
-                case (.zenith, false): return NSColor(red: 0.2, green: 0.4, blue: 0.9, alpha: 1.0)
-                case (.frost, true): return NSColor(red: 0.0, green: 0.6, blue: 0.8, alpha: 1.0)
-                case (.frost, false): return NSColor(red: 0.1, green: 0.5, blue: 0.7, alpha: 1.0)
-                case (.bloom, true): return NSColor(red: 0.4, green: 0.2, blue: 0.9, alpha: 1.0)
-                case (.bloom, false): return NSColor(red: 0.5, green: 0.3, blue: 0.8, alpha: 1.0)
+                case (.zenith, true): return NativeColor(red: 0.1, green: 0.3, blue: 1.0, alpha: 1.0)
+                case (.zenith, false): return NativeColor(red: 0.2, green: 0.4, blue: 0.9, alpha: 1.0)
+                case (.frost, true): return NativeColor(red: 0.0, green: 0.6, blue: 0.8, alpha: 1.0)
+                case (.frost, false): return NativeColor(red: 0.1, green: 0.5, blue: 0.7, alpha: 1.0)
+                case (.bloom, true): return NativeColor(red: 0.4, green: 0.2, blue: 0.9, alpha: 1.0)
+                case (.bloom, false): return NativeColor(red: 0.5, green: 0.3, blue: 0.8, alpha: 1.0)
                 }
-            })
+            }
         }
         
         static var lushMint: Color {
@@ -196,46 +215,42 @@ struct AuraTheme {
 
         /// Top of the 160° panel gradient: white @ 13% dark / 72% light.
         static var panelFillTop: Color {
-            Color(nsColor: NSColor(name: nil) { appearance in
-                appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
-                    ? NSColor(white: 1.0, alpha: 0.13)
-                    : NSColor(white: 1.0, alpha: 0.72)
-            })
+            dynamicColor { dark in
+                dark
+                    ? NativeColor(white: 1.0, alpha: 0.13)
+                    : NativeColor(white: 1.0, alpha: 0.72)
+            }
         }
 
         /// Bottom of the panel gradient: white @ 5% dark / 42% light.
         static var panelFillBottom: Color {
-            Color(nsColor: NSColor(name: nil) { appearance in
-                appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
-                    ? NSColor(white: 1.0, alpha: 0.05)
-                    : NSColor(white: 1.0, alpha: 0.42)
-            })
+            dynamicColor { dark in
+                dark
+                    ? NativeColor(white: 1.0, alpha: 0.05)
+                    : NativeColor(white: 1.0, alpha: 0.42)
+            }
         }
 
         /// Panel border: white @ 15% dark / 55% light.
         static var panelBorder: Color {
-            Color(nsColor: NSColor(name: nil) { appearance in
-                appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
-                    ? NSColor(white: 1.0, alpha: 0.15)
-                    : NSColor(white: 1.0, alpha: 0.55)
-            })
+            dynamicColor { dark in
+                dark
+                    ? NativeColor(white: 1.0, alpha: 0.15)
+                    : NativeColor(white: 1.0, alpha: 0.55)
+            }
         }
 
         // Materials
         static var glassBorder: Color {
-            Color(nsColor: NSColor(name: nil) { appearance in
-                return appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? 
-                    NSColor(white: 1.0, alpha: 0.18) : 
-                    NSColor(white: 1.0, alpha: 0.4)
-            })
+            dynamicColor { dark in
+                dark ? NativeColor(white: 1.0, alpha: 0.18) : NativeColor(white: 1.0, alpha: 0.4)
+            }
         }
         
         static var glassHighlight: Color {
-            Color(nsColor: NSColor(name: nil) { appearance in
-                return appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? 
-                    NSColor(white: 1.0, alpha: 0.16) : 
-                    NSColor(white: 1.0, alpha: 0.45)
-            })
+            dynamicColor { dark in
+                dark ? NativeColor(white: 1.0, alpha: 0.16) : NativeColor(white: 1.0, alpha: 0.45)
+            }
         }
         
         static var rimLight: Color {
@@ -248,11 +263,9 @@ struct AuraTheme {
         }
         
         static var liquidFrosted: Color {
-            Color(nsColor: NSColor(name: nil) { appearance in
-                return appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? 
-                    NSColor(white: 1.0, alpha: 0.05) : 
-                    NSColor(red: 0.9, green: 0.95, blue: 1.0, alpha: 0.25)
-            })
+            dynamicColor { dark in
+                dark ? NativeColor(white: 1.0, alpha: 0.05) : NativeColor(red: 0.9, green: 0.95, blue: 1.0, alpha: 0.25)
+            }
         }
         
         static var ultraFrosted: Color {
@@ -260,11 +273,11 @@ struct AuraTheme {
         }
         
         static var auraSecondaryGlow: Color {
-            Color(nsColor: .systemPurple).opacity(0.3)
+            Color.purple.opacity(0.3)
         }
         
         static var auraTertiaryGlow: Color {
-            Color(nsColor: .systemMint).opacity(0.2)
+            Color.mint.opacity(0.2)
         }
 
         // MARK: - Semantic Palette Helpers
@@ -278,21 +291,20 @@ struct AuraTheme {
             frost: (dark: UInt32, light: UInt32)? = nil,
             bloom: (dark: UInt32, light: UInt32)? = nil
         ) -> Color {
-            Color(nsColor: NSColor(name: nil) { appearance in
-                let isDark = appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+            dynamicColor { isDark in
                 let pair: (dark: UInt32, light: UInt32)
                 switch currentTheme {
                 case .zenith: pair = zenith
                 case .frost: pair = frost ?? zenith
                 case .bloom: pair = bloom ?? zenith
                 }
-                return nsColor(hex: isDark ? pair.dark : pair.light)
-            })
+                return nativeColor(hex: isDark ? pair.dark : pair.light)
+            }
         }
 
-        /// 24-bit `0xRRGGBB` → opaque `NSColor`.
-        private static func nsColor(hex: UInt32) -> NSColor {
-            NSColor(
+        /// 24-bit `0xRRGGBB` → opaque `NativeColor`.
+        private static func nativeColor(hex: UInt32) -> NativeColor {
+            NativeColor(
                 red: CGFloat((hex >> 16) & 0xFF) / 255.0,
                 green: CGFloat((hex >> 8) & 0xFF) / 255.0,
                 blue: CGFloat(hex & 0xFF) / 255.0,
@@ -455,7 +467,7 @@ struct AuraTheme {
         /// otherwise. Nothing is bundled — the handoff's "ship it or
         /// substitute" is answered with "substitute, gracefully".
         private static let installedMonoFamily: String? = {
-            ["IBM Plex Mono", "IBMPlexMono"].first { NSFont(name: $0, size: 10) != nil }
+            ["IBM Plex Mono", "IBMPlexMono"].first { NativeFont(name: $0, size: 10) != nil }
         }()
 
         /// Mono face for numerics, fingerprints, keycaps and section labels.

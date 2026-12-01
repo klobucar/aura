@@ -1,6 +1,7 @@
 import SwiftUI
 import WebKit
 
+#if os(macOS)
 struct WebView: NSViewRepresentable {
     let htmlContent: String
 
@@ -14,3 +15,19 @@ struct WebView: NSViewRepresentable {
         nsView.loadHTMLString(htmlContent, baseURL: nil)
     }
 }
+#else
+struct WebView: UIViewRepresentable {
+    let htmlContent: String
+
+    func makeUIView(context: Context) -> WKWebView {
+        let webView = WKWebView()
+        webView.isOpaque = false
+        webView.backgroundColor = .clear
+        return webView
+    }
+
+    func updateUIView(_ uiView: WKWebView, context: Context) {
+        uiView.loadHTMLString(htmlContent, baseURL: nil)
+    }
+}
+#endif

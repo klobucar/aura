@@ -24,6 +24,7 @@ obj/
 
 # Generated Bindings
 clients/macos/Aura/Generated/
+clients/macos/Aura-iOS/Generated/
 clients/desktop/Generated/
 
 # Database & Runtime

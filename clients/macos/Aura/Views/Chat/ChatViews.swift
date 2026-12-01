@@ -159,8 +159,7 @@ struct ChatMessageRow: View {
         .contextMenu {
             Button("Reply", systemImage: "arrowshape.turn.up.left") { onReply(message) }
             Button("Copy", systemImage: "doc.on.doc") {
-                NSPasteboard.general.clearContents()
-                NSPasteboard.general.setString(message.content, forType: .string)
+                PlatformClipboard.copy(message.content)
             }
             if message.deliveryFailed {
                 Divider()
@@ -245,7 +244,7 @@ struct ChatAttachmentCard: View {
     var onOpen: ((URL) -> Void)?
     var onSave: ((URL, String) -> Void)?
 
-    @State private var thumbnail: NSImage?
+    @State private var thumbnail: PlatformImage?
 
     private var isImage: Bool {
         attachment.mimeType.hasPrefix("image/")
@@ -264,7 +263,7 @@ struct ChatAttachmentCard: View {
         VStack(alignment: .leading, spacing: AuraTheme.Spacing.s5) {
             if let url = readyURL, isImage, let thumbnail {
                 Button { onOpen?(url) } label: {
-                    Image(nsImage: thumbnail)
+                    Image(platformImage: thumbnail)
                         .resizable()
                         .aspectRatio(contentMode: .fit)
                         .frame(maxWidth: 260, maxHeight: 180)
@@ -329,7 +328,7 @@ struct ChatAttachmentCard: View {
                 thumbnail = nil
                 return
             }
-            let decoded: NSImage? = await Task.detached(priority: .userInitiated) {
+            let decoded: PlatformImage? = await Task.detached(priority: .userInitiated) {
                 guard let src = CGImageSourceCreateWithURL(url as CFURL, nil) else { return nil }
                 let options: [CFString: Any] = [
                     kCGImageSourceCreateThumbnailFromImageAlways: true,
@@ -339,7 +338,11 @@ struct ChatAttachmentCard: View {
                 guard let cgImage = CGImageSourceCreateThumbnailAtIndex(src, 0, options as CFDictionary) else {
                     return nil
                 }
+                #if os(macOS)
                 return NSImage(cgImage: cgImage, size: NSSize(width: cgImage.width, height: cgImage.height))
+                #else
+                return UIImage(cgImage: cgImage)
+                #endif
             }.value
             if !Task.isCancelled {
                 thumbnail = decoded

@@ -96,8 +96,7 @@ struct InvitePopover: View {
     }
 
     private func copy() {
-        NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString(link.string, forType: .string)
+        PlatformClipboard.copy(link.string)
         copied = true
     }
 }

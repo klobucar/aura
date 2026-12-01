@@ -1,4 +1,6 @@
+#if os(macOS)
 import AppKit
+#endif
 import Foundation
 import Combine
 import CoreGraphics
@@ -12,6 +14,7 @@ enum VoiceSoundCue {
     @MainActor
     func playIfEnabled() {
         guard AppSettings.shared.voiceSoundCuesEnabled else { return }
+        #if os(macOS)
         let soundName: NSSound.Name
         switch self {
         case .mute: soundName = "Tink"
@@ -20,6 +23,7 @@ enum VoiceSoundCue {
         case .leave: soundName = "Bottle"
         }
         NSSound(named: soundName)?.play()
+        #endif
     }
 }
 
@@ -55,6 +59,7 @@ class AudioSettings: ObservableObject {
         var displayString: String {
             var parts: [String] = []
 
+            #if os(macOS)
             if modifiers & UInt32(CGEventFlags.maskControl.rawValue) != 0 {
                 parts.append("⌃")
             }
@@ -67,6 +72,7 @@ class AudioSettings: ObservableObject {
             if modifiers & UInt32(CGEventFlags.maskCommand.rawValue) != 0 {
                 parts.append("⌘")
             }
+            #endif
 
             if isModifierOnly {
                 if parts.isEmpty { parts.append("(unset)") }
