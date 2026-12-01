@@ -32,22 +32,12 @@ jobs:
       - uses: rustsec/audit-check@69366f33c96575abad1ee0dba8212993eecbe998 # v2.0.0
         with:
           token: ${{ secrets.GITHUB_TOKEN }}
-          # Both are blocked on the upstream OpenMLS/libcrux chain (latest
-          # The first four mirror deny.toml's `[advisories] ignore`, which has
-          # the rationale and re-check triggers. Keep them in sync.
-          #   RUSTSEC-2026-0387 — crypto-bigint timing (NIST curves only; unused by our MLS suite)
+          # These mirror deny.toml's `[advisories] ignore`, which has the
+          # rationale and re-check triggers. Keep them in sync.
           #   RUSTSEC-2026-0173 — proc-macro-error2 unmaintained (build-time only)
           #   RUSTSEC-2026-0374 — basic-toml unmaintained (build-time only)
           #   RUSTSEC-2026-0543 — chrono unmaintained (via rustls-acme)
-          # cargo audit also scans Cargo.lock entries that are never compiled;
-          # cargo deny checks only the build graph, so these two are here only:
-          #   RUSTSEC-2026-0330, RUSTSEC-2026-0331 — libcrux-kem 0.0.9 panics.
-          #     In the lockfile as hpke-rs 0.7's optional libcrux backend, which
-          #     nothing enables (`cargo tree -i libcrux-kem --all-features
-          #     --target all` is empty); aura-core uses the RustCrypto backend.
-          #     hpke-rs-libcrux 0.7 pins libcrux-kem =0.0.9. Re-check on every
-          #     openmls bump.
-          ignore: RUSTSEC-2026-0387,RUSTSEC-2026-0173,RUSTSEC-2026-0374,RUSTSEC-2026-0543,RUSTSEC-2026-0330,RUSTSEC-2026-0331
+          ignore: RUSTSEC-2026-0173,RUSTSEC-2026-0374,RUSTSEC-2026-0543
 
   deny:
     name: cargo deny (advisories, bans, sources)
