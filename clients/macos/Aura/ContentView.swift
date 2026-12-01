@@ -22,6 +22,9 @@ struct ContentView: View {
     @StateObject private var hotkeyManager = HotkeyManager.shared
     #else
     @State private var isTouchPTTHeld = false
+    /// True only while a finger is on the Hold to Talk button; SwiftUI resets
+    /// it when the touch lifts or is cancelled.
+    @GestureState private var isTouchPTTPressing = false
     @State private var showingAttachmentImporter = false
     @State private var exportAttachmentDocument: AttachmentExportDocument?
     @State private var exportAttachmentFilename = ""
@@ -168,6 +171,9 @@ struct ContentView: View {
         .onChange(of: scenePhase) { _, phase in
             if phase == .active {
                 client?.resumeAfterSuspension()
+            } else {
+                // Never keep transmitting from a button the user can't see.
+                stopTouchPTT()
             }
         }
         .quickLookPreview($quickLookURL)
@@ -751,23 +757,39 @@ struct ContentView: View {
             Capsule()
                 .fill(isTouchPTTHeld ? AuraTheme.Colors.accent : AuraTheme.Colors.primary)
         )
+        // Track the press with @GestureState, not onChanged/onEnded: onEnded
+        // never runs when the system cancels the touch (an incoming call, a
+        // Control Center swipe, the view going away), which would leave the
+        // mic transmitting. GestureState resets on cancel as well as on lift.
         .gesture(
             DragGesture(minimumDistance: 0)
-                .onChanged { _ in
-                    guard !isTouchPTTHeld else { return }
-                    isTouchPTTHeld = true
-                    pttHeldSince = Date()
-                    audioCapture.start { pcmData in
-                        client.sendAudioFrame(pcmData)
-                    }
-                }
-                .onEnded { _ in
-                    isTouchPTTHeld = false
-                    pttHeldSince = nil
-                    audioCapture.stop()
-                    client.clearLocalSpeaking()
-                }
+                .updating($isTouchPTTPressing) { _, pressing, _ in pressing = true }
         )
+        .onChange(of: isTouchPTTPressing) { _, pressing in
+            if pressing {
+                startTouchPTT(client: client)
+            } else {
+                stopTouchPTT()
+            }
+        }
+        .onDisappear { stopTouchPTT() }
+    }
+
+    private func startTouchPTT(client: QuicNetworkClient) {
+        guard !isTouchPTTHeld else { return }
+        isTouchPTTHeld = true
+        pttHeldSince = Date()
+        audioCapture.start { pcmData in
+            client.sendAudioFrame(pcmData)
+        }
+    }
+
+    private func stopTouchPTT() {
+        guard isTouchPTTHeld else { return }
+        isTouchPTTHeld = false
+        pttHeldSince = nil
+        audioCapture.stop()
+        client?.clearLocalSpeaking()
     }
     #endif
 
