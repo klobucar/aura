@@ -873,11 +873,12 @@ fn rand_nonce() -> [u8; 8] {
 fn client_endpoint(server_cert: &CertificateDer<'static>) -> Result<quinn::Endpoint> {
     let mut roots = rustls::RootCertStore::empty();
     roots.add(server_cert.clone())?;
-    let mut crypto =
-        rustls::ClientConfig::builder_with_provider(Arc::new(aura_server::tls::crypto_provider()))
-            .with_protocol_versions(&[&rustls::version::TLS13])?
-            .with_root_certificates(roots)
-            .with_no_client_auth();
+    let mut crypto = rustls::ClientConfig::builder_with_provider(Arc::new(
+        aura_server::tls::outbound_crypto_provider(),
+    ))
+    .with_protocol_versions(&[&rustls::version::TLS13])?
+    .with_root_certificates(roots)
+    .with_no_client_auth();
     crypto.alpn_protocols = vec![aura_server::tls::ALPN.to_vec()];
 
     let mut config = quinn::ClientConfig::new(Arc::new(

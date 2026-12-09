@@ -504,8 +504,16 @@ impl QuicServer {
                         }
                     }
                     Err(e) => {
-                        crate::metrics::METRICS.connection_rejected("handshake_failed");
-                        warn!("[QUIC] TLS handshake failed from {}: {}", remote, e);
+                        let reason = if tls::is_missing_pq_group(&e) {
+                            "no_pq_kx_group"
+                        } else {
+                            "handshake_failed"
+                        };
+                        crate::metrics::METRICS.connection_rejected(reason);
+                        warn!(
+                            "[QUIC] TLS handshake failed from {} ({}): {}",
+                            remote, reason, e
+                        );
                     }
                 }
             });
@@ -2025,7 +2033,18 @@ mod tests {
         client.set_default_client_config(quinn::ClientConfig::new(Arc::new(
             quinn::crypto::rustls::QuicClientConfig::try_from(client_crypto)?,
         )));
-        let conn = client.connect(server_addr, "localhost")?.await?;
+        let conn = match client.connect(server_addr, "localhost")?.await {
+            Ok(conn) => conn,
+            Err(client_err) => {
+                // Report the server's side too: that is what production logs
+                // and classifies.
+                let server_err = accept.await?.err().map(|e| e.to_string());
+                return Err(anyhow!(
+                    "client: {client_err}; server: {}",
+                    server_err.unwrap_or_default()
+                ));
+            }
+        };
 
         let alpn = conn
             .handshake_data()
@@ -2050,13 +2069,20 @@ mod tests {
         assert_eq!(alpn, tls::ALPN);
     }
 
-    /// Clients without ML-KEM support (e.g. macOS < 26) keep working.
+    /// Clients without ML-KEM support (e.g. macOS < 26) are refused, and the
+    /// server's error is recognised as a missing post-quantum group, which is
+    /// what the `no_pq_kx_group` rejection metric counts.
     #[tokio::test]
-    async fn quic_handshake_with_classical_only_client() {
-        let alpn = quic_handshake(&[kx_group::X25519])
+    async fn quic_handshake_with_classical_only_client_is_refused() {
+        let err = quic_handshake(&[kx_group::X25519])
             .await
-            .expect("classical client must still connect");
-        assert_eq!(alpn, tls::ALPN);
+            .expect_err("classical-only client must be refused");
+        let server_side = err.to_string();
+        let server_side = server_side.split("server: ").nth(1).unwrap_or_default();
+        assert!(
+            tls::is_missing_pq_group(&server_side),
+            "server error not classified: {err}"
+        );
     }
 
     /// Serializes the tests that log in. They share the `auth` span site, and
@@ -2095,7 +2121,7 @@ mod tests {
         let mut roots = rustls::RootCertStore::empty();
         roots.add(cert_der)?;
         let mut client_crypto =
-            rustls::ClientConfig::builder_with_provider(Arc::new(tls::crypto_provider()))
+            rustls::ClientConfig::builder_with_provider(Arc::new(tls::outbound_crypto_provider()))
                 .with_protocol_versions(&[&rustls::version::TLS13])?
                 .with_root_certificates(roots)
                 .with_no_client_auth();
@@ -2344,11 +2370,12 @@ mod tests {
 
             let mut roots = rustls::RootCertStore::empty();
             roots.add(server.cert.clone())?;
-            let mut client_crypto =
-                rustls::ClientConfig::builder_with_provider(Arc::new(tls::crypto_provider()))
-                    .with_protocol_versions(&[&rustls::version::TLS13])?
-                    .with_root_certificates(roots)
-                    .with_no_client_auth();
+            let mut client_crypto = rustls::ClientConfig::builder_with_provider(Arc::new(
+                tls::outbound_crypto_provider(),
+            ))
+            .with_protocol_versions(&[&rustls::version::TLS13])?
+            .with_root_certificates(roots)
+            .with_no_client_auth();
             client_crypto.alpn_protocols = vec![tls::ALPN.to_vec()];
             let mut endpoint = Endpoint::client("127.0.0.1:0".parse()?)?;
             endpoint.set_default_client_config(quinn::ClientConfig::new(Arc::new(

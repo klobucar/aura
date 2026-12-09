@@ -32,7 +32,7 @@ unexpected is counted as `other`).
 |---|---|---|
 | `aura_connections_total` | counter | — (QUIC connections past the TLS handshake) |
 | `aura_connections_active` | gauge | — |
-| `aura_connections_rejected_total` | counter | `reason`: `rate_limited`, `handshake_failed` |
+| `aura_connections_rejected_total` | counter | `reason`: `rate_limited`, `no_pq_kx_group` (client offered no post-quantum key exchange), `handshake_failed` |
 | `aura_logins_total` | counter | `outcome`: `ok`, `invalid_password`, `invalid_signature`, `username_taken`, `challenge_mismatch`, `protocol_error`, … |
 | `aura_control_messages_total` | counter | `type` (for example `mls_commit_welcome`, `text_packet`), `outcome`: `ok`, `error` |
 | `aura_audio_datagrams_total`, `aura_audio_bytes_total` | counter | — (encrypted audio received for relay) |

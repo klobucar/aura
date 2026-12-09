@@ -57,7 +57,12 @@ const MESSAGE_TYPES: &[&str] = &[
 ];
 
 /// Why a connection was dropped before it got going.
-const REJECT_REASONS: &[&str] = &["rate_limited", "handshake_failed", "other"];
+const REJECT_REASONS: &[&str] = &[
+    "rate_limited",
+    "handshake_failed",
+    "no_pq_kx_group",
+    "other",
+];
 
 /// Why a file transfer was refused before any data moved.
 const FILE_REJECT_REASONS: &[&str] = &[

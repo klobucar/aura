@@ -1,16 +1,22 @@
 //! TLS 1.3 crypto configuration for the QUIC transport.
 //!
-//! Everything uses aws-lc-rs and offers the hybrid post-quantum key exchange
-//! `X25519MLKEM768` (draft-ietf-tls-ecdhe-mlkem): the handshake secret then
-//! stays confidential unless *both* X25519 and ML-KEM-768 are broken, so
-//! recorded sessions resist "harvest now, decrypt later". Classical groups
-//! stay enabled so clients whose TLS stack lacks ML-KEM can still connect.
+//! Everything uses aws-lc-rs. The QUIC server accepts **only post-quantum key
+//! exchange** ([`SERVER_KX_GROUPS`]): a client that offers nothing but
+//! classical groups fails the handshake, so no session can be recorded now
+//! and decrypted later by a quantum computer. The hybrid groups keep the
+//! handshake secret confidential unless *both* the classical and the ML-KEM
+//! half are broken; `MLKEM1024` (pure ML-KEM, CNSA 2.0's level) is there for
+//! clients that offer only that.
 //!
 //! **Who picks the group:** rustls servers take the first group in the
-//! *client's* preference list that they support. The server cannot force PQ;
-//! it can only make sure it is available. Any client that lists
-//! `X25519MLKEM768` first (macOS 26+ Network.framework, OpenSSL 3.5+, rustls
-//! with aws-lc-rs) gets a hybrid handshake.
+//! *client's* preference list that they support. Clients whose TLS stack
+//! lacks ML-KEM (macOS 15 / iOS 18 Network.framework, older Schannel) can't
+//! connect; their failures are counted as `no_pq_kx_group` (see
+//! [`is_missing_pq_group`]).
+//!
+//! Outgoing TLS from the server process (the ACME client talking to Let's
+//! Encrypt) uses [`install_default_provider`], which still allows classical
+//! groups: the server doesn't choose what those peers support.
 
 use rustls::crypto::aws_lc_rs::{self, kx_group};
 use rustls::crypto::{CryptoProvider, SupportedKxGroup};
@@ -21,43 +27,68 @@ use std::sync::Arc;
 /// ALPN protocol identifier for Aura's QUIC transport.
 pub const ALPN: &[u8] = b"aura-dave";
 
-/// Key exchange groups, most preferred first.
+/// Key exchange groups the QUIC server accepts: post-quantum only.
+pub static SERVER_KX_GROUPS: &[&dyn SupportedKxGroup] = &[
+    kx_group::X25519MLKEM768,
+    kx_group::SECP256R1MLKEM768,
+    kx_group::MLKEM1024,
+];
+
+/// Key exchange groups for TLS the server process starts itself (the ACME
+/// client), most preferred first. Post-quantum first, with classical
+/// fallbacks because the server can't pick what Let's Encrypt supports.
 ///
 /// The order is spelled out here rather than taken from rustls's defaults,
 /// which only put the hybrid group first when the `prefer-post-quantum` cargo
 /// feature happens to be unified into the build.
-pub static KX_GROUPS: &[&dyn SupportedKxGroup] = &[
+pub static OUTBOUND_KX_GROUPS: &[&dyn SupportedKxGroup] = &[
     kx_group::X25519MLKEM768,
     kx_group::X25519,
     kx_group::SECP256R1,
     kx_group::SECP384R1,
 ];
 
-/// aws-lc-rs provider with [`KX_GROUPS`].
-pub fn crypto_provider() -> CryptoProvider {
+/// aws-lc-rs provider for the QUIC server: [`SERVER_KX_GROUPS`].
+pub fn server_crypto_provider() -> CryptoProvider {
     CryptoProvider {
-        kx_groups: KX_GROUPS.to_vec(),
+        kx_groups: SERVER_KX_GROUPS.to_vec(),
         ..aws_lc_rs::default_provider()
     }
 }
 
-/// Install [`crypto_provider`] as the process-wide default, so anything
-/// building rustls configs implicitly (e.g. rustls-acme's ACME client) uses it.
-/// A no-op if a default is already installed.
-pub fn install_default_provider() {
-    let _ = crypto_provider().install_default();
+/// aws-lc-rs provider for outgoing TLS: [`OUTBOUND_KX_GROUPS`].
+pub fn outbound_crypto_provider() -> CryptoProvider {
+    CryptoProvider {
+        kx_groups: OUTBOUND_KX_GROUPS.to_vec(),
+        ..aws_lc_rs::default_provider()
+    }
 }
 
-/// A `ServerConfig` builder using [`crypto_provider`], restricted to TLS 1.3
-/// (the only version QUIC permits), with no client authentication. The caller
-/// supplies the certificate.
+/// Install [`outbound_crypto_provider`] as the process-wide default, so
+/// anything building rustls configs implicitly (e.g. rustls-acme's ACME
+/// client) uses it. A no-op if a default is already installed.
+pub fn install_default_provider() {
+    let _ = outbound_crypto_provider().install_default();
+}
+
+/// A `ServerConfig` builder using [`server_crypto_provider`], restricted to
+/// TLS 1.3 (the only version QUIC permits), with no client authentication.
+/// The caller supplies the certificate.
 pub fn server_config_builder() -> Result<ConfigBuilder<ServerConfig, WantsServerCert>, rustls::Error>
 {
     Ok(
-        ServerConfig::builder_with_provider(Arc::new(crypto_provider()))
+        ServerConfig::builder_with_provider(Arc::new(server_crypto_provider()))
             .with_protocol_versions(&[&rustls::version::TLS13])?
             .with_no_client_auth(),
     )
+}
+
+/// Whether a failed handshake failed because the client offered no
+/// post-quantum group. quinn reports rustls's error as text, so this matches
+/// on rustls's `PeerIncompatible::NoKxGroupsInCommon` (pinned by
+/// `tests::classical_only_client_is_refused`).
+pub fn is_missing_pq_group(error: &impl std::fmt::Display) -> bool {
+    error.to_string().contains("NoKxGroupsInCommon")
 }
 
 #[cfg(test)]
@@ -92,8 +123,10 @@ mod tests {
     }
 
     /// Run a full in-memory TLS 1.3 handshake against the production server
-    /// config and return the key exchange group the server negotiated.
-    fn negotiate(client_groups: &[&'static dyn SupportedKxGroup]) -> NamedGroup {
+    /// config. Returns the negotiated group, or the server's error.
+    fn negotiate(
+        client_groups: &[&'static dyn SupportedKxGroup],
+    ) -> Result<NamedGroup, rustls::Error> {
         let (cert, key) = self_signed();
         let server_config = server_config_builder()
             .unwrap()
@@ -114,7 +147,7 @@ mod tests {
             let mut rd = &buf[..];
             while !rd.is_empty() {
                 server.read_tls(&mut rd).unwrap();
-                server.process_new_packets().unwrap();
+                server.process_new_packets()?;
             }
 
             let mut buf = Vec::new();
@@ -133,36 +166,68 @@ mod tests {
             client.negotiated_key_exchange_group().unwrap().name(),
             server_group
         );
-        server_group
+        Ok(server_group)
     }
 
     #[test]
-    fn hybrid_pq_group_is_listed_first() {
-        assert_eq!(KX_GROUPS[0].name(), NamedGroup::X25519MLKEM768);
-        assert!(crypto_provider()
+    fn server_accepts_only_post_quantum_groups() {
+        let pq = [
+            NamedGroup::X25519MLKEM768,
+            NamedGroup::secp256r1MLKEM768,
+            NamedGroup::MLKEM1024,
+        ];
+        for group in &server_crypto_provider().kx_groups {
+            assert!(
+                pq.contains(&group.name()),
+                "{:?} is not post-quantum",
+                group.name()
+            );
+        }
+    }
+
+    #[test]
+    fn outbound_prefers_hybrid_but_keeps_classical() {
+        assert_eq!(OUTBOUND_KX_GROUPS[0].name(), NamedGroup::X25519MLKEM768);
+        assert!(outbound_crypto_provider()
             .kx_groups
             .iter()
-            .any(|g| g.name() == NamedGroup::X25519),);
+            .any(|g| g.name() == NamedGroup::X25519));
     }
 
     /// A modern client (PQ preferred, classical available) gets the hybrid.
     #[test]
     fn pq_capable_client_negotiates_x25519mlkem768() {
-        let group = negotiate(&[kx_group::X25519MLKEM768, kx_group::X25519]);
+        let group = negotiate(&[kx_group::X25519MLKEM768, kx_group::X25519]).unwrap();
         assert_eq!(group, NamedGroup::X25519MLKEM768);
     }
 
-    /// A client without ML-KEM still connects, over classical X25519.
-    #[test]
-    fn classical_only_client_falls_back_to_x25519() {
-        let group = negotiate(&[kx_group::X25519]);
-        assert_eq!(group, NamedGroup::X25519);
-    }
-
-    /// A client that only offers the hybrid group must not be refused.
+    /// A client that only offers the hybrid group is accepted.
     #[test]
     fn pq_only_client_is_accepted() {
-        let group = negotiate(&[kx_group::X25519MLKEM768]);
+        let group = negotiate(&[kx_group::X25519MLKEM768]).unwrap();
         assert_eq!(group, NamedGroup::X25519MLKEM768);
+    }
+
+    /// The other hybrid and pure ML-KEM-1024 (CNSA 2.0) are accepted too.
+    #[test]
+    fn other_pq_groups_are_accepted() {
+        assert_eq!(
+            negotiate(&[kx_group::SECP256R1MLKEM768]).unwrap(),
+            NamedGroup::secp256r1MLKEM768
+        );
+        assert_eq!(
+            negotiate(&[kx_group::MLKEM1024]).unwrap(),
+            NamedGroup::MLKEM1024
+        );
+    }
+
+    /// A client without ML-KEM can't connect, and the failure is recognised
+    /// as a missing post-quantum group.
+    #[test]
+    fn classical_only_client_is_refused() {
+        for classical in [kx_group::X25519, kx_group::SECP256R1, kx_group::SECP384R1] {
+            let err = negotiate(&[classical]).unwrap_err();
+            assert!(is_missing_pq_group(&err), "unexpected error: {err}");
+        }
     }
 }
