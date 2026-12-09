@@ -33,30 +33,36 @@ The MLS ciphersuite is
 `connection.rs` (manual certificates, ACME, self-signed fallback).
 
 - The server uses **aws-lc-rs** (`ring` is no longer in the server's
-  dependency graph) and offers, in order: `X25519MLKEM768`, `X25519`,
-  `secp256r1`, `secp384r1`. TLS 1.3 only, as QUIC requires.
-- The order is set explicitly rather than inherited from rustls's defaults,
-  which only prefer the hybrid when the `prefer-post-quantum` cargo feature
-  happens to be unified into the build.
+  dependency graph). TLS 1.3 only, as QUIC requires.
+- The QUIC server accepts **only post-quantum key exchange**:
+  `X25519MLKEM768`, `secp256r1MLKEM768` and `MLKEM1024` (pure ML-KEM at
+  CNSA 2.0's level). A client that offers only classical groups fails the
+  handshake, so no connection can be recorded now and decrypted later.
+- Outgoing TLS from the server process (the ACME client) still allows
+  classical groups after `X25519MLKEM768`, because the server doesn't choose
+  what Let's Encrypt supports.
 
-**Who decides.** rustls servers follow the *client's* group preference, so
-the server makes PQ available but cannot force it. Whether a given
-connection is hybrid depends on the client's TLS stack:
+**Who is affected.** rustls servers pick from the *client's* preference
+list, so whether a client can connect depends on its TLS stack:
 
-| Client | Hybrid TLS? |
+| Client | Connects? |
 |---|---|
 | macOS app on macOS 26+ | Yes. Apple's TLS stack offers `X25519MLKEM768` by default from macOS 26. |
-| macOS app on macOS 15 | No, classical X25519. There is no API to add the group. |
+| macOS app on macOS 15, iOS app on iOS 18 | **No.** Apple's TLS stack offers only classical groups, and there is no API to add one. |
 | Desktop app on Linux | Yes. It bundles msquic with OpenSSL linked in, patched to offer `X25519MLKEM768` (`third_party/msquic/`). Upstream msquic 2.6 limits OpenSSL to `secp256r1:x25519`. |
-| Desktop app on Windows | Depends on the Schannel version; msquic leaves the groups to Schannel. |
+| Desktop app on Windows | Only if Schannel offers an ML-KEM group; msquic leaves the groups to Schannel. Not yet confirmed. |
 | Desktop app on macOS (development only) | No, with Homebrew's unpatched msquic. |
-| `aura-ping` | Yes, it uses the server's provider. |
+| `aura-ping` | Yes, it uses the server's outbound provider. |
+
+Refused clients are counted as `aura_connections_rejected_total{reason="no_pq_kx_group"}`
+and logged as `TLS handshake failed from <addr> (no_pq_kx_group)`.
 
 **Tests:** `tls::tests` runs in-memory handshakes against the production
-config (PQ preferred → `X25519MLKEM768`; classical-only client → `X25519`;
-PQ-only client accepted). `connection::tests` runs real **quinn** handshakes
-with a PQ-only client (its ~1.2 KB key share spans several QUIC Initial
-packets) and a classical-only client.
+config: each post-quantum group is accepted, and classical-only clients
+(X25519, P-256, P-384) are refused with an error classified as
+`no_pq_kx_group`. `connection::tests` runs real **quinn** handshakes with a
+PQ-only client (its ~1.2 KB key share spans several QUIC Initial packets) and
+a classical-only client, which must be refused.
 
 ---
 
